@@ -33,7 +33,7 @@ Sustituye a herramientas como `ddcui` o `vdu_controls` con una interfaz propia, 
 - **Modo recogido**: panel compacto y desplazable para ajustar sin cubrir la pantalla.
 - **Interfaz futurista** con 12 temas (Neón Cian, Synthwave, Matrix, Ámbar Solar, Aurora, Crimson, Océano, Bosque, Lavanda, Cobre, Grafito y Blanco) y fuentes Orbitron/Rajdhani incluidas.
 - **Sin dependencias de Python fuera de PyQt6**: todo el acceso a DDC/CI se hace llamando a `ddcutil`.
-- **Perfiles con nombre**: la sección **PERFILES** guarda el estado actual (brillo, contraste, temperatura/RGB, saturación/tinte, color y nitidez de software) como un perfil nombrado; carga, cambia y borra perfiles. Se guardan en `~/.config/control-pantalla/config.json`.
+- **Perfiles con nombre**: la sección **PERFILES** guarda el estado actual (brillo, contraste, temperatura/RGB, saturación/tinte, color y nitidez de software) como un perfil nombrado; carga, cambia y borra perfiles. También puedes exportar/importar perfiles en JSON, aplicar un perfil a todos los monitores y restablecer todos los monitores. Se guardan en `~/.config/control-pantalla/config.json`.
 - **Atrás / Adelante** (en el pie): retrocede o avanza en el historial de cambios, es decir, deshace o redobla el último cambio aplicado.
 - **HDR**: la app detecta el modo HDR de la sesión (KWin/Wayland) y muestra su estado en la cabecera. Si el entorno lo permite (por ejemplo, el compositor arrancó con `--enable-hdr` o la sesión expone un gestor de color Wayland), aparece el botón *Cambiar* para alternar el modo; en ese caso hay que reiniciar KWin para que el cambio surta efecto.
 
@@ -197,6 +197,26 @@ En la columna izquierda hay un grupo **PERFILES**:
 
 Los perfiles se guardan en `~/.config/control-pantalla/config.json` (clave `profiles`).
 
+### Exportar, importar y aplicar a todos
+
+- **Exportar** guarda todos los perfiles en un JSON con formato `tz-screen-control-profiles`; **Importar** lee ese formato y pide confirmación antes de sobrescribir nombres repetidos.
+- **A todos** aplica el perfil seleccionado a cada monitor detectado y vuelve a mostrarlo en el monitor anterior. Los valores se adaptan a los rangos y a las capacidades de cada pantalla.
+- **Restablecer todos** pide confirmación y aplica valores por defecto (brillo/contraste 70, saturación/tinte DDC 50, 6500 K, software 100 %/0°, nitidez 50 %/radio 1.0) a todos los monitores, incluido el actual.
+
+Los perfiles son solo configuración de la app; no modifican los perfiles aprendidos de hardware por monitor.
+
+### Diagnóstico
+
+El botón **Diagnóstico** del pie ejecuta una comprobación del entorno: versión de la app y de PyQt6/Qt, `ddcutil`, dispositivos `/dev/i2c-*` y permisos de escritura, monitores detectados/capacidades, efectos KWin (Color Tune y Sharpener), estado HDR, configuración y fuentes. El informe se puede copiar o guardar y usa `[OK]`, `[WARN]` y `[ERROR]`.
+
+También puedes lanzarlo desde terminal:
+
+```sh
+control-pantalla --doctor
+```
+
+Devuelve el informe por stdout y un código de salida distinto de cero si hay errores. `--version` muestra la versión.
+
 ### Atrás / Adelante
 
 Los botones **◀ Atrás** y **▶ Adelante** recorren el historial de cambios: *Atrás* revierte el último cambio aplicado y *Adelante* lo vuelve a aplicar. Los cambios se registran al aplicar cada ajuste (los sliders tienen debounce, así que cada ajuste final genera un paso).
@@ -246,7 +266,7 @@ El remoto del proyecto es `https://github.com/tiredzurden/control-de-pantalla.gi
 1. Commit y push:
    ```sh
    git add -A
-   git commit -m "1.2.0: icono TZ, alemán, estilos y modo recogido; docs listos"
+   git commit -m "1.2.0: perfiles exportables, aplicación a todos y diagnóstico"
    git push -u origin main
    ```
 2. Etiqueta y release:

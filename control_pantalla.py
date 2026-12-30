@@ -6,7 +6,10 @@ nitidez y color de software se implementan con dos efectos de KWin para KDE
 Plasma 6 (kwin4_effect_sharpener y kwin4_effect_color_tune).
 """
 
+import glob
 import json
+import os
+import platform
 import sys
 import threading
 import time
@@ -14,7 +17,8 @@ from pathlib import Path
 
 import i18n
 
-from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, QPointF, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
 from PyQt6.QtGui import (
     QColor,
     QFontDatabase,
@@ -28,13 +32,17 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
+    QFileDialog,
     QGridLayout,
     QLineEdit,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
+    QTextEdit,
     QFrame,
     QScrollArea,
     QSizePolicy,
@@ -348,6 +356,188 @@ def save_config(data):
             time.sleep(0.03)
         except Exception:  # noqa: BLE001
             return
+
+# ---------------------------------------------------------------------------
+# Perfiles exportables y diagnóstico
+# ---------------------------------------------------------------------------
+
+PROFILES_FORMAT = "tz-screen-control-profiles"
+PROFILES_VERSION = 1
+
+
+def app_version():
+    here = Path(__file__).resolve().parent
+    for candidate in (here / "VERSION", here.parent / "VERSION"):
+        try:
+            return candidate.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+    return "1.2.0"
+
+
+def profiles_export_payload(profiles):
+    return {
+        "format": PROFILES_FORMAT,
+        "version": PROFILES_VERSION,
+        "profiles": profiles,
+    }
+
+
+def parse_profiles_payload(data):
+    """Devuelve (profiles, error). Acepta el formato exportado por la app."""
+    if not isinstance(data, dict):
+        return None, "format"
+    if data.get("format") != PROFILES_FORMAT:
+        return None, "format"
+    raw = data.get("profiles")
+    if not isinstance(raw, dict):
+        return None, "profiles"
+    profiles = {}
+    for name, state in raw.items():
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if not isinstance(state, dict):
+            continue
+        profiles[name] = state
+    return profiles, None
+
+
+def merge_profiles(base, incoming, overwrite=False):
+    """Devuelve (merged, added, updated, skipped)."""
+    merged = dict(base)
+    added, updated, skipped = [], [], []
+    for name, state in incoming.items():
+        if name in merged:
+            if overwrite:
+                merged[name] = state
+                updated.append(name)
+            else:
+                skipped.append(name)
+        else:
+            merged[name] = state
+            added.append(name)
+    return merged, added, updated, skipped
+
+
+def doctor_report_text(scan=None):
+    """Comprueba el entorno y devuelve (informe, código de salida)."""
+    if scan is None:
+        scan = scan_monitors()
+    monitors = scan.get("monitors") or []
+    lines = []
+
+    def add(level, message):
+        lines.append(f"[{level}] {message}")
+
+    add("INFO", f"TZ Screen-Control {app_version()}")
+    add("INFO", f"Python {platform.python_version()} / PyQt6 {PYQT_VERSION_STR} / Qt {QT_VERSION_STR}")
+    add(
+        "INFO",
+        "Escritorio: "
+        f"{os.environ.get('XDG_CURRENT_DESKTOP', 'desconocido')} / "
+        f"sesión: {os.environ.get('XDG_SESSION_TYPE', 'desconocido')}",
+    )
+
+    rc, out, err = run_cmd(["ddcutil", "--version"], timeout=5)
+    if rc == 0 and out.strip():
+        add("OK", "ddcutil: " + out.strip().splitlines()[0])
+    else:
+        add("ERROR", "ddcutil no está disponible o no responde: " + (short_error(out, err) if (out or err) else "not found"))
+
+    i2c = sorted(glob.glob("/dev/i2c-*"))
+    if not i2c:
+        add("WARN", "No se encontraron dispositivos /dev/i2c-*")
+    else:
+        writable = [path for path in i2c if os.access(path, os.W_OK)]
+        add(
+            "OK" if writable else "ERROR",
+            f"I2C: {len(i2c)} dispositivo(s), {len(writable)} escribible(s)",
+        )
+        if not writable:
+            add("WARN", "Revisa el grupo del usuario y las reglas udev de i2c")
+
+    if scan.get("ok"):
+        add("OK", f"Monitores detectados: {len(monitors)}")
+        for mon in monitors:
+            label = mon.get("label") or mon.get("model") or mon.get("key") or "?"
+            caps_ok = bool(mon.get("caps_ok"))
+            supported = mon.get("supported") or []
+            add(
+                "OK" if caps_ok else "WARN",
+                f"{label}: {len(supported)} VCP compatibles, capacidades "
+                + ("leídas" if caps_ok else "no leídas"),
+            )
+            if mon.get("values_error"):
+                add("WARN", f"{label}: lectura de valores falló: {mon['values_error']}")
+    else:
+        add("ERROR", f"Escaneo DDC/CI falló: {scan.get('error') or 'error desconocido'}")
+
+    rc, _out, _err = run_cmd(
+        [
+            "qdbus6",
+            "org.kde.KWin",
+            "/Effects",
+            "org.kde.kwin.Effects.isEffectSupported",
+            COLOR_EFFECT,
+        ],
+        timeout=3,
+    )
+    if rc != 0:
+        add("ERROR", "KWin no responde en org.kde.KWin/Effects (¿sesión KDE/Plasma?)")
+    else:
+        for label, effect in (("Color Tune", COLOR_EFFECT), ("Sharpener", SHARP_EFFECT)):
+            supported = effect_supported(effect)
+            loaded = is_effect_loaded(effect)
+            if supported:
+                add("OK" if loaded else "INFO", f"{label}: instalado; " + ("cargado" if loaded else "no cargado"))
+            else:
+                add("WARN", f"{label}: no instalado; ejecuta scripts/install.sh")
+
+    state = detect_hdr_state()
+    capable = hdr_session_capable()
+    add(
+        "INFO",
+        "HDR: estado="
+        + ("activo" if state is True else "desactivado" if state is False else "desconocido")
+        + "; sesión compatible=" + ("sí" if capable else "no"),
+    )
+
+    try:
+        raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        add("OK", f"Configuración: {CONFIG_FILE}")
+        if not isinstance(raw.get("profiles"), dict):
+            add("WARN", "config.json: 'profiles' no es un objeto")
+        if not isinstance(raw.get("monitors"), dict):
+            add("WARN", "config.json: 'monitors' no es un objeto")
+        profiles = raw.get("profiles") or {}
+        monitors_cfg = raw.get("monitors") or {}
+        learned = sum(1 for value in monitors_cfg.values() if isinstance(value, dict))
+        add(
+            "INFO",
+            f"Perfiles guardados: {len(profiles)}; monitores con perfil aprendido: {learned}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        add("ERROR", f"Configuración no legible ({CONFIG_FILE}): {exc}")
+
+    here = Path(__file__).resolve().parent
+    font_dirs = (here / "fonts", here / "assets" / "fonts")
+    fonts = [path for base in font_dirs if base.is_dir() for path in base.glob("*.ttf")]
+    add("OK" if fonts else "WARN", f"Fuentes: {len(fonts)} TTF encontradas")
+
+    errors = sum(1 for line in lines if line.startswith("[ERROR]"))
+    add("INFO", f"Resumen: {len(lines)} comprobaciones, {errors} error(es)")
+    return "\n".join(lines), (1 if errors else 0)
+
+
+class DoctorWorker(QThread):
+    finished_report = pyqtSignal(str, int)
+
+    def run(self):
+        try:
+            text, code = doctor_report_text()
+        except Exception as exc:  # noqa: BLE001
+            text, code = "[ERROR] " + str(exc), 1
+        self.finished_report.emit(text, code)
 
 
 def load_fonts():
@@ -914,6 +1104,7 @@ class MainWindow(QMainWindow):
         self._compact_scroll = None
         self._normal_size = None
         self._boxes = []
+        self._doctor_worker = None
         self.profiles = self.config["monitors"]
         self.theme_key = self.config.get("theme", "cyan")
         if self.theme_key not in THEMES:
@@ -1078,8 +1269,8 @@ class MainWindow(QMainWindow):
         self.status_label.setToolTip(text)
         self._style_status()
 
-    def set_status(self, text="", error=False, key=None, **kwargs):
-        self._status_error = bool(error)
+    def set_status(self, text="", is_error=False, key=None, **kwargs):
+        self._status_error = bool(is_error)
         if key is not None:
             self._status_key = key
             self._status_kwargs = kwargs
@@ -1386,6 +1577,27 @@ class MainWindow(QMainWindow):
         prof_row.addWidget(self.load_profile_btn)
         prof_row.addWidget(self.delete_profile_btn)
         pgrid.addLayout(prof_row, 2, 0, 1, 3)
+
+        prof_row2 = QHBoxLayout()
+        prof_row2.setSpacing(6)
+        self.export_profiles_btn = self._txt("export_profiles", QPushButton())
+        self.import_profiles_btn = self._txt("import_profiles", QPushButton())
+        self.apply_all_btn = self._txt("apply_all", QPushButton())
+        self.reset_all_btn = self._txt("reset_all", QPushButton())
+        self._tip("export_profiles_tooltip", self.export_profiles_btn)
+        self._tip("import_profiles_tooltip", self.import_profiles_btn)
+        self._tip("apply_all_tooltip", self.apply_all_btn)
+        self._tip("reset_all_tooltip", self.reset_all_btn)
+        prof_row2.addWidget(self.export_profiles_btn)
+        prof_row2.addWidget(self.import_profiles_btn)
+        prof_row2.addWidget(self.apply_all_btn)
+        prof_row2.addWidget(self.reset_all_btn)
+        pgrid.addLayout(prof_row2, 3, 0, 1, 3)
+
+        self.export_profiles_btn.clicked.connect(self._export_profiles)
+        self.import_profiles_btn.clicked.connect(self._import_profiles)
+        self.apply_all_btn.clicked.connect(self._apply_profile_to_all)
+        self.reset_all_btn.clicked.connect(self._reset_all_monitors)
         left_col.addWidget(self.prof_box)
         left_col.addStretch(1)
 
@@ -1468,10 +1680,13 @@ class MainWindow(QMainWindow):
         self._tip("footer.undo_tooltip", self.undo_btn)
         self.redo_btn = self._txt("footer.redo", QPushButton("▶ Adelante"))
         self._tip("footer.redo_tooltip", self.redo_btn)
+        self.doctor_btn = self._txt("doctor", QPushButton())
+        self._tip("doctor_tooltip", self.doctor_btn)
         foot.addWidget(self.status_label, 1)
         foot.addWidget(self.undo_btn)
         foot.addWidget(self.redo_btn)
         foot.addWidget(self.refresh_btn)
+        foot.addWidget(self.doctor_btn)
         outer.addLayout(foot)
 
         self._dyn("profile_combo", self._refresh_profile_combo)
@@ -1612,6 +1827,7 @@ class MainWindow(QMainWindow):
         self.hdr_toggle_btn.clicked.connect(self._toggle_hdr)
         self.undo_btn.clicked.connect(self._undo)
         self.redo_btn.clicked.connect(self._redo)
+        self.doctor_btn.clicked.connect(self._run_doctor)
         self.save_profile_btn.clicked.connect(self._save_named_profile)
         self.load_profile_btn.clicked.connect(self._load_named_profile)
         self.delete_profile_btn.clicked.connect(self._delete_named_profile)
@@ -1772,6 +1988,208 @@ class MainWindow(QMainWindow):
         if name:
             self._apply_named_profile(name)
 
+    def _select_monitor_quiet(self, key):
+        for i in range(self.monitor_combo.count()):
+            if self.monitor_combo.itemData(i) == key:
+                self.monitor_combo.blockSignals(True)
+                self.monitor_combo.setCurrentIndex(i)
+                self.monitor_combo.blockSignals(False)
+                if i < len(self.monitors):
+                    self.current_monitor = self.monitors[i]
+                    self._apply_monitor(self.monitors[i])
+                return True
+        return False
+
+    def _default_state(self, key):
+        return {
+            "monitor": key,
+            "brightness": 70,
+            "contrast": 70,
+            "sat": 50,
+            "tint": 50,
+            "temp": 6500,
+            "rgb": [50, 50, 50],
+            "saturation": 100,
+            "hue": 0,
+            "sharp": 50,
+            "radius": 10,
+            "algorithm": 0,
+        }
+
+    def _export_profiles(self):
+        if not self.named_profiles:
+            self.set_status("", True, key="status.export_empty")
+            return
+        default_name = time.strftime("profiles-%Y%m%d-%H%M%S.json")
+        path, _sel = QFileDialog.getSaveFileName(
+            self, self.L("export_profiles"), default_name, "JSON (*.json)"
+        )
+        if not path:
+            return
+        try:
+            Path(path).write_text(
+                json.dumps(profiles_export_payload(self.named_profiles), indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            self.set_status("", True, key="status.export_failed", error=str(exc))
+            return
+        self.set_status("", False, key="status.profile_exported", file=Path(path).name)
+
+    def _import_profiles(self):
+        path, _sel = QFileDialog.getOpenFileName(
+            self, self.L("import_profiles"), "", "JSON (*.json)"
+        )
+        if not path:
+            return
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            self.set_status("", True, key="status.import_failed", error=str(exc))
+            return
+        incoming, error = parse_profiles_payload(data)
+        if error:
+            self.set_status("", True, key="status.profile_import_invalid")
+            return
+        conflicts = [name for name in incoming if name in self.named_profiles]
+        if conflicts:
+            answer = QMessageBox.question(
+                self,
+                self.L("import_profiles"),
+                self.L("import_overwrite"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        merged, _added, _updated, _skipped = merge_profiles(
+            self.named_profiles, incoming, overwrite=bool(conflicts)
+        )
+        self.named_profiles = merged
+        self.config["profiles"] = merged
+        save_config(self.config)
+        self._refresh_profile_combo()
+        self.set_status("", False, key="status.profile_imported", n=len(incoming))
+
+    def _apply_profile_to_all(self):
+        name = self.profile_combo.currentData()
+        if not name or name not in self.named_profiles:
+            self.set_status("", True, key="status.profile_select")
+            return
+        if not self.monitors:
+            self.set_status("", True, key="status.no_monitors")
+            return
+        prof = self.named_profiles[name]
+        original_key = self.current_monitor.get("key") if self.current_monitor else None
+        self._push_history()
+        try:
+            for mon in self.monitors:
+                if not self._select_monitor_quiet(mon["key"]):
+                    continue
+                state = dict(prof)
+                state["monitor"] = mon["key"]
+                self._restore_state(state, switch_monitor=False)
+            if original_key:
+                self._select_monitor_quiet(original_key)
+                state = dict(prof)
+                state["monitor"] = original_key
+                self._restore_state(state, switch_monitor=False)
+        except Exception as exc:  # noqa: BLE001
+            self.set_status("", True, key="status.failed", label=self.L("apply_all"), error=str(exc))
+            return
+        self._push_history()
+        self.set_status("", False, key="status.profile_applied_all", n=len(self.monitors))
+
+    def _reset_all_monitors(self):
+        if not self.monitors:
+            self.set_status("", True, key="status.no_monitors")
+            return
+        answer = QMessageBox.question(
+            self,
+            self.L("reset_all"),
+            self.L("reset_all_confirm", n=len(self.monitors)),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        original_key = self.current_monitor.get("key") if self.current_monitor else None
+        self._push_history()
+        try:
+            for mon in self.monitors:
+                if not self._select_monitor_quiet(mon["key"]):
+                    continue
+                self._restore_state(self._default_state(mon["key"]), switch_monitor=False)
+            if original_key:
+                self._select_monitor_quiet(original_key)
+                self._restore_state(self._default_state(original_key), switch_monitor=False)
+        except Exception as exc:  # noqa: BLE001
+            self.set_status("", True, key="status.failed", label=self.L("reset_all"), error=str(exc))
+            return
+        self._push_history()
+        self.set_status("", False, key="status.reset_all_done", n=len(self.monitors))
+
+    def closeEvent(self, event):
+        worker = getattr(self, "_doctor_worker", None)
+        if worker is not None and worker.isRunning():
+            worker.wait(2000)
+        super().closeEvent(event)
+
+    def _run_doctor(self):
+        worker = getattr(self, "_doctor_worker", None)
+        if worker is not None and worker.isRunning():
+            return
+        self.doctor_btn.setEnabled(False)
+        self.set_status("", False, key="status.doctor_running")
+        worker = DoctorWorker()
+        self._doctor_worker = worker
+        worker.finished_report.connect(self._show_doctor_report)
+        worker.start()
+
+    def _show_doctor_report(self, text, code):
+        self._doctor_worker = None
+        self.doctor_btn.setEnabled(True)
+        self.set_status(
+            "",
+            code == 0,
+            key="status.doctor_ok" if code == 0 else "status.doctor_errors",
+        )
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.L("doctor_title"))
+        dlg.resize(760, 540)
+        layout = QVBoxLayout(dlg)
+        edit = QTextEdit(text)
+        edit.setReadOnly(True)
+        edit.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        layout.addWidget(edit)
+        buttons = QHBoxLayout()
+        copy_btn = QPushButton(self.L("doctor_copy"))
+        save_btn = QPushButton(self.L("doctor_save"))
+        close_btn = QPushButton(self.L("doctor_close"))
+        buttons.addStretch(1)
+        buttons.addWidget(copy_btn)
+        buttons.addWidget(save_btn)
+        buttons.addWidget(close_btn)
+        layout.addLayout(buttons)
+
+        def save_report():
+            path, _sel = QFileDialog.getSaveFileName(
+                dlg, self.L("doctor_save"), "doctor-report.txt", "Texto (*.txt)"
+            )
+            if not path:
+                return
+            try:
+                Path(path).write_text(text, encoding="utf-8")
+            except OSError as exc:
+                QMessageBox.warning(dlg, self.L("doctor_title"), str(exc))
+                return
+            dlg.accept()
+
+        copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(text))
+        save_btn.clicked.connect(save_report)
+        close_btn.clicked.connect(dlg.accept)
+        dlg.exec()
+
     # -- snapshot / restaurar estado (para perfiles y undo/redo) -----------
     def _snapshot_state(self):
         state = {
@@ -1815,11 +2233,11 @@ class MainWindow(QMainWindow):
                 state["preset"] = code
         return state
 
-    def _restore_state(self, state):
+    def _restore_state(self, state, switch_monitor=True):
         self._restoring = True
         try:
             mon_key = state.get("monitor")
-            if mon_key is not None and self.monitors:
+            if switch_monitor and mon_key is not None and self.monitors:
                 for i in range(self.monitor_combo.count()):
                     if self.monitor_combo.itemData(i) == mon_key:
                         self.monitor_combo.blockSignals(True)
@@ -2490,6 +2908,13 @@ class MainWindow(QMainWindow):
 
 
 def main():
+    if "--doctor" in sys.argv:
+        text, code = doctor_report_text()
+        print(text)
+        sys.exit(code)
+    if "--version" in sys.argv:
+        print(f"TZ Screen-Control {app_version()}")
+        sys.exit(0)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setApplicationName("control-pantalla")

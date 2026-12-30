@@ -10,7 +10,7 @@
 
 Incluye una interfaz propia con **15 temas de color** y **9 estilos tipográficos**, y añade dos efectos de KWin para lo que el monitor no puede hacer por DDC/CI: saturación/tono y nitidez en todo el escritorio.
 
-![TZ Screen-Control — Neón Cian](docs/screenshots/cyan.png)
+![TZ Screen-Control — Neón Cian](docs/screenshots/cyan-1.2.0.png)
 
 ## Novedades de la 1.2.0
 
@@ -124,7 +124,7 @@ Si un control no está soportado por tu monitor, aparece desactivado u oculto co
 
 | Neón Cian | Synthwave |
 | --- | --- |
-| ![Neón Cian](docs/screenshots/cyan.png) | ![Synthwave](docs/screenshots/synthwave.png) |
+| ![Neón Cian](docs/screenshots/cyan-1.2.0.png) | ![Synthwave](docs/screenshots/synthwave-1.2.0.png) |
 
 ## Descarga y verificación
 

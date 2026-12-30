@@ -8,7 +8,7 @@ Aplicación de escritorio para **KDE Plasma 6 (Wayland/X11)** que controla cualq
 
 Sustituye a herramientas como `ddcui` o `vdu_controls` con una interfaz propia, tematizable y traducible a siete idiomas (español, inglés, alemán, portugués, francés, italiano y ruso).
 
-![TZ Screen-Control](docs/screenshots/cyan.png)
+![TZ Screen-Control](docs/screenshots/cyan-1.2.0.png)
 
 ## Características
 
@@ -55,7 +55,7 @@ Los textos viven en `i18n.py` (bloques de idioma dentro de `STRINGS`). Para aña
 
 | Neón Cian | Synthwave |
 | --- | --- |
-| ![Neón Cian](docs/screenshots/cyan.png) | ![Synthwave](docs/screenshots/synthwave.png) |
+| ![Neón Cian](docs/screenshots/cyan-1.2.0.png) | ![Synthwave](docs/screenshots/synthwave-1.2.0.png) |
 
 Estas capturas corresponden a la 1.2.0. Si cambias la interfaz, regréezalas y commitea los PNG; los enlaces son relativos y deben existir en la rama o etiqueta que estés publicando.
 

@@ -29,9 +29,9 @@ Sustituye a herramientas como `ddcui` o `vdu_controls` con una interfaz propia, 
 - **Nitidez en todo el escritorio (KWin)**:
   - 0–150 % de intensidad, radio 0.5–5.0, tres algoritmos: **Unsharp Mask**, **AMD CAS** y **Convolución 3×3**.
   - Efecto `kwin4_effect_sharpener` (adaptado del proyecto GPL `gnuts/kwin-effects-sharpener`), configurable también desde *Configuración del sistema → Gestión de ventanas → Efectos de escritorio → Sharpen*.
-- **Estilos tipográficos**: 6 estilos con fuentes y espaciado distintos, independientes de los 12 temas de color.
+- **Estilos tipográficos**: 9 estilos (Neón, Orbitron, Rajdhani, Terminal, Compacto, Clásico, Amplio, Mono Grande y Minimalista) con fuentes y espaciado distintos, independientes de los 15 temas de color.
 - **Modo recogido**: panel compacto y desplazable para ajustar sin cubrir la pantalla.
-- **Interfaz futurista** con 12 temas (Neón Cian, Synthwave, Matrix, Ámbar Solar, Aurora, Crimson, Océano, Bosque, Lavanda, Cobre, Grafito y Blanco) y fuentes Orbitron/Rajdhani incluidas.
+- **Interfaz futurista** con 15 temas (Neón Cian, Synthwave, Matrix, Ámbar Solar, Aurora, Crimson, Océano, Bosque, Lavanda, Cobre, Grafito, Blanco, Turquesa, Fucsia y Lima) y fuentes Orbitron/Rajdhani incluidas.
 - **Sin dependencias de Python fuera de PyQt6**: todo el acceso a DDC/CI se hace llamando a `ddcutil`.
 - **Perfiles con nombre**: la sección **PERFILES** guarda el estado actual (brillo, contraste, temperatura/RGB, saturación/tinte, color y nitidez de software) como un perfil nombrado; carga, cambia y borra perfiles. También puedes exportar/importar perfiles en JSON, aplicar un perfil a todos los monitores y restablecer todos los monitores. Se guardan en `~/.config/control-pantalla/config.json`.
 - **Atrás / Adelante** (en el pie): retrocede o avanza en el historial de cambios, es decir, deshace o redobla el último cambio aplicado.
@@ -43,7 +43,7 @@ La interfaz está traducida a **español**, **inglés**, **alemán**, **portugu�
 
 ### Estilos tipográficos
 
-El desplegable **ESTILO** cambia la tipografía sin tocar los colores: **Neón** (Rajdhani + Orbitron), **Orbitron**, **Rajdhani**, **Terminal** (monoespaciada), **Compacto** y **Clásico** (DejaVu Sans). Cambia fuente, tamaños y espaciado, se guarda en `config.json` (`"style"`) y se aplica al instante. Los colores siguen gobernados por **TEMA**.
+El desplegable **ESTILO** cambia la tipografía sin tocar los colores: **Neón** (Rajdhani + Orbitron), **Orbitron**, **Rajdhani**, **Terminal** (monoespaciada), **Compacto**, **Clásico** (DejaVu Sans), **Amplio**, **Mono Grande** y **Minimalista**. Cambia fuente, tamaños y espaciado, se guarda en `config.json` (`"style"`) y se aplica al instante. Los colores siguen gobernados por **TEMA**.
 
 ### Modo recogido
 

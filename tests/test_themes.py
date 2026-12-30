@@ -47,7 +47,7 @@ class ThemesTests(unittest.TestCase):
         self.themes = load_themes()
 
     def test_expected_number_of_themes(self):
-        self.assertEqual(len(self.themes), 12)
+        self.assertEqual(len(self.themes), 15)
 
     def test_shape(self):
         for key, theme in self.themes.items():

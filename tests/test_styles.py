@@ -28,7 +28,17 @@ class StylesTests(unittest.TestCase):
     def test_expected_styles(self):
         self.assertEqual(
             set(self.styles),
-            {"neon", "orbitron", "rajdhani", "terminal", "compact", "classic"},
+            {
+                "neon",
+                "orbitron",
+                "rajdhani",
+                "terminal",
+                "compact",
+                "classic",
+                "wide",
+                "big_mono",
+                "minimal",
+            },
         )
 
     def test_entries_have_names_and_fonts(self):

@@ -5,9 +5,9 @@
 ### Añadido
 
 - **Idiomas**: español, inglés, alemán, portugués, francés, italiano y ruso, con selector **IDIOMA** en la cabecera y preferencia guardada en la configuración. El cambio se aplica al instante.
-- **Estilos tipográficos**: selector **ESTILO** con 6 estilos (Neón, Orbitron, Rajdhani, Terminal, Compacto, Clásico) que cambian fuente, tamaños y espaciado; independiente de los temas de color.
+- **Estilos tipográficos**: selector **ESTILO** con 9 estilos (Neón, Orbitron, Rajdhani, Terminal, Compacto, Clásico, Amplio, Mono Grande y Minimalista) que cambian fuente, tamaños y espaciado; independiente de los temas de color.
 - **Modo recogido**: panel compacto y desplazable con los controles, para ajustar sin cubrir la pantalla; se recuerda al abrir la app.
-- **12 temas**: nuevos temas Océano, Bosque, Lavanda, Cobre, Grafito y Blanco (este último claro). Cada tema tiene nombre en español e inglés para la interfaz bilingüe.
+- **15 temas**: además de Océano, Bosque, Lavanda, Cobre, Grafito y Blanco (este último claro), se añaden Turquesa, Fucsia y Lima. Cada tema tiene nombre en español e inglés para la interfaz bilingüe.
 - **Perfiles**: exportar/importar JSON, aplicar un perfil a todos los monitores y restablecer todos los monitores con confirmación.
 - **Diagnóstico**: botón **Diagnóstico** en el pie y comando `control-pantalla --doctor`; comprueba ddcutil, permisos I2C, monitores, efectos KWin, HDR y configuración, y permite copiar/guardar el informe.
 - **Actualizaciones**: botón **Actualizaciones** que consulta releases de GitHub, descarga y verifica el SHA-256 del tarball, hace copia de seguridad, reemplaza la app y la reinicia. El estado de éxito ya no usa verde saturado; el resumen del diagnóstico usa color neutro y el estado de error se marca aparte.

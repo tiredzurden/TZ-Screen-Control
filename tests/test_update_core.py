@@ -10,6 +10,9 @@ import update_core
 
 
 class VersionTests(unittest.TestCase):
+    def test_repo_is_current(self):
+        self.assertEqual(update_core.GITHUB_REPO, "tiredzurden/TZ-Screen-Control")
+
     def test_parse_version(self):
         self.assertEqual(update_core.parse_version("v1.2.0"), (1, 2, 0))
         self.assertEqual(update_core.parse_version("2.0"), (2, 0))

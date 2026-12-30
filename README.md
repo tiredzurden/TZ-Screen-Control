@@ -99,7 +99,7 @@ sudo pacman -S --needed base-devel cmake ninja extra-cmake-modules \
 
 ```bash
 git clone https://github.com/tiredzurden/TZ-Screen-Control.git
-cd control-de-pantalla
+cd TZ-Screen-Control
 
 # App + efectos KWin (pide permisos de administrador para copiar los plugins a /usr)
 ./scripts/install.sh
@@ -221,7 +221,7 @@ Devuelve el informe por stdout y un código de salida distinto de cero si hay er
 
 ### Actualizaciones
 
-El botón **Actualizaciones** del pie consulta las releases públicas de `tiredzurden/control-de-pantalla` en GitHub. Si hay una versión nueva, muestra el changelog y permite **Descargar e instalar**. La instalación:
+El botón **Actualizaciones** del pie consulta las releases públicas de `tiredzurden/TZ-Screen-Control` en GitHub. Si hay una versión nueva, muestra el changelog y permite **Descargar e instalar**. La instalación:
 
 1. Descarga el tarball y `SHA256SUMS.txt`.
 2. Verifica la suma SHA-256 antes de extraer.

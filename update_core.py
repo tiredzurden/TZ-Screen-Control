@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-GITHUB_REPO = "tiredzurden/control-de-pantalla"
+GITHUB_REPO = "tiredzurden/TZ-Screen-Control"
 RELEASES_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 USER_AGENT = "TZ-Screen-Control/updater"
 TARBALL_SUFFIXES = (".tar.gz", ".tgz")

@@ -217,6 +217,17 @@ control-pantalla --doctor
 
 Devuelve el informe por stdout y un código de salida distinto de cero si hay errores. `--version` muestra la versión.
 
+### Actualizaciones
+
+El botón **Actualizaciones** del pie consulta las releases públicas de `tiredzurden/control-de-pantalla` en GitHub. Si hay una versión nueva, muestra el changelog y permite **Descargar e instalar**. La instalación:
+
+1. Descarga el tarball y `SHA256SUMS.txt`.
+2. Verifica la suma SHA-256 antes de extraer.
+3. Copia la aplicación a un temporal, comprueba que es un paquete válido y crea una copia de seguridad en `~/.local/share/.control-pantalla-backup-<fecha>`.
+4. Reemplaza los archivos de la aplicación (no `pylibs`/`venv`) y reinicia el programa.
+
+Solo funciona en una instalación por usuario escribible. Si estás en un repositorio de desarrollo (`.git`), se aborta para no sobrescribir tu trabajo; si la instalación es del sistema o no es escribible, usa el instalador o el paquete. Si la versión nueva añade dependencias, ejecuta `scripts/install.sh` después de actualizar. Mientras el repositorio no tenga releases, el botón indicará que aún no hay publicaciones.
+
 ### Atrás / Adelante
 
 Los botones **◀ Atrás** y **▶ Adelante** recorren el historial de cambios: *Atrás* revierte el último cambio aplicado y *Adelante* lo vuelve a aplicar. Los cambios se registran al aplicar cada ajuste (los sliders tienen debounce, así que cada ajuste final genera un paso).
@@ -290,6 +301,7 @@ Esto crea `dist/control-de-pantalla-<versión>.tar.gz` y `dist/SHA256SUMS.txt` (
 ```text
 control-de-pantalla/
 ├── control_pantalla.py          # App PyQt6 (interfaz + DDC + KWin)
+├── update_core.py               # Descarga/verificación/instalación de actualizaciones (sin PyQt)
 ├── i18n.py                      # Traducciones de los 7 idiomas (textos de la interfaz)
 ├── ddc_core.py                  # Lógica DDC/CI, parsers y temperatura (sin PyQt)
 ├── assets/
@@ -309,6 +321,7 @@ control-de-pantalla/
 │   ├── control-pantalla.desktop.in
 │   └── 60-ddcutil-i2c.rules
 ├── tests/test_ddc_core.py
+├── tests/test_update_core.py       # Versiones, releases, SHA-256 e instalación
 ├── tests/test_i18n.py            # Paridad de claves y formato de traducciones
 ├── tests/test_themes.py          # Temas: estructura y contraste de color
 ├── tests/test_styles.py          # Estilos tipográficos: claves y QSS

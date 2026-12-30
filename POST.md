@@ -18,8 +18,10 @@ Incluye una interfaz propia con **12 temas de color** y **6 estilos tipográfico
 - **Estilos tipográficos**: selector **ESTILO** con Neón, Orbitron, Rajdhani, Terminal (monoespaciada), Compacto y Clásico. Cambian fuente, tamaños y espaciado sin tocar los colores.
 - **Modo recogido**: panel compacto y desplazable para ajustar sin cubrir la pantalla; se recuerda al abrir la app y se restaura al expandir.
 - **12 temas de color**: además de Neón Cian y Synthwave, Matrix, Ámbar Solar, Aurora, Crimson, Océano, Bosque, Lavanda, Cobre, Grafito y Blanco.
-- **Icono**: un monitor con el TZ en verde Matrix y un slider dentro de la pantalla (SVG + PNG 256/128/48) para el menú, la ventana y la release. - **Perfiles**: exportar/importar JSON, aplicar el perfil a todos los monitores y restablecer todos los monitores (con confirmación).
- - **Diagnóstico**: botón **Diagnóstico** en el pie y `control-pantalla --doctor` para revisar ddcutil, permisos I2C, monitores, efectos KWin, HDR y configuración; el informe se puede copiar o guardar.
+- **Icono**: un monitor con el TZ en verde Matrix y un slider dentro de la pantalla (SVG + PNG 256/128/48) para el menú, la ventana y la release.
+- **Perfiles**: exportar/importar JSON, aplicar el perfil a todos los monitores y restablecer todos los monitores (con confirmación).
+- **Diagnóstico**: botón **Diagnóstico** en el pie y `control-pantalla --doctor` para revisar ddcutil, permisos I2C, monitores, efectos KWin, HDR y configuración; el informe se puede copiar o guardar.
+- **Actualizaciones**: botón **Actualizaciones** para comprobar releases de GitHub, verificar el SHA-256 del tarball, instalar con copia de seguridad y reiniciar; en un repositorio de desarrollo se aborta para no tocar el trabajo local.
 
 ### Ya incluida desde la 1.1.0
 

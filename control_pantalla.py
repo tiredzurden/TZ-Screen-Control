@@ -10,9 +10,12 @@ import glob
 import json
 import os
 import platform
+import shutil
+import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 import i18n
@@ -51,6 +54,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+import update_core
+
 from ddc_core import (
     RGB_CODES,
     VCP_BRIGHTNESS,
@@ -77,6 +82,7 @@ SHARP_EFFECT = "kwin4_effect_sharpener"
 COLOR_GROUP = "Effect-kwin4_effect_color_tune"
 COLOR_EFFECT = "kwin4_effect_color_tune"
 CONFIG_FILE = Path.home() / ".config" / "control-pantalla" / "config.json"
+APP_DIR = Path(__file__).resolve().parent
 
 THEMES = {
     "cyan": {
@@ -538,6 +544,38 @@ class DoctorWorker(QThread):
         except Exception as exc:  # noqa: BLE001
             text, code = "[ERROR] " + str(exc), 1
         self.finished_report.emit(text, code)
+
+
+class UpdateWorker(QThread):
+    finished_result = pyqtSignal(dict)
+
+    def run(self):
+        try:
+            result = update_core.check_for_updates(app_version())
+        except Exception as exc:  # noqa: BLE001
+            result = {"ok": False, "update": False, "error": str(exc)}
+        self.finished_result.emit(result)
+
+
+class UpdateInstallWorker(QThread):
+    finished_result = pyqtSignal(dict)
+
+    def __init__(self, release):
+        super().__init__()
+        self.release = release
+
+    def run(self):
+        temporary = None
+        try:
+            temporary = update_core.new_temp_directory()
+            paths = update_core.download_release(self.release, temporary)
+            result = update_core.execute_install(APP_DIR, paths["staging"])
+        except Exception as exc:  # noqa: BLE001
+            result = {"ok": False, "error": str(exc)}
+        finally:
+            if temporary:
+                shutil.rmtree(temporary, ignore_errors=True)
+        self.finished_result.emit(result)
 
 
 def load_fonts():
@@ -1100,11 +1138,14 @@ class MainWindow(QMainWindow):
         self._status_key = None
         self._status_kwargs = {}
         self._status_text = ""
+        self._status_kind = "ok"
         self.compact = bool(self.config.get("compact", False))
         self._compact_scroll = None
         self._normal_size = None
         self._boxes = []
         self._doctor_worker = None
+        self._update_worker = None
+        self._install_worker = None
         self.profiles = self.config["monitors"]
         self.theme_key = self.config.get("theme", "cyan")
         if self.theme_key not in THEMES:
@@ -1265,12 +1306,14 @@ class MainWindow(QMainWindow):
             text = self.L(self._status_key, **self._status_kwargs)
         else:
             text = self._status_text
-        self.status_label.setText(("▲ " if self._status_error else "◆ ") + text)
+        prefix = "▲ " if self._status_error else "ⓘ " if self._status_kind == "info" else "◆ "
+        self.status_label.setText(prefix + text)
         self.status_label.setToolTip(text)
         self._style_status()
 
-    def set_status(self, text="", is_error=False, key=None, **kwargs):
+    def set_status(self, text="", is_error=False, key=None, kind="ok", **kwargs):
         self._status_error = bool(is_error)
+        self._status_kind = kind
         if key is not None:
             self._status_key = key
             self._status_kwargs = kwargs
@@ -1682,11 +1725,14 @@ class MainWindow(QMainWindow):
         self._tip("footer.redo_tooltip", self.redo_btn)
         self.doctor_btn = self._txt("doctor", QPushButton())
         self._tip("doctor_tooltip", self.doctor_btn)
+        self.updates_btn = self._txt("updates", QPushButton())
+        self._tip("updates_tooltip", self.updates_btn)
         foot.addWidget(self.status_label, 1)
         foot.addWidget(self.undo_btn)
         foot.addWidget(self.redo_btn)
         foot.addWidget(self.refresh_btn)
         foot.addWidget(self.doctor_btn)
+        foot.addWidget(self.updates_btn)
         outer.addLayout(foot)
 
         self._dyn("profile_combo", self._refresh_profile_combo)
@@ -1828,6 +1874,7 @@ class MainWindow(QMainWindow):
         self.undo_btn.clicked.connect(self._undo)
         self.redo_btn.clicked.connect(self._redo)
         self.doctor_btn.clicked.connect(self._run_doctor)
+        self.updates_btn.clicked.connect(self._check_updates)
         self.save_profile_btn.clicked.connect(self._save_named_profile)
         self.load_profile_btn.clicked.connect(self._load_named_profile)
         self.delete_profile_btn.clicked.connect(self._delete_named_profile)
@@ -1897,7 +1944,12 @@ class MainWindow(QMainWindow):
     # -- estado -------------------------------------------------------------
     def _style_status(self):
         t = THEMES[self.theme_key]
-        color = t["error"] if self._status_error else t["success"]
+        if self._status_error:
+            color = t["error"]
+        elif self._status_kind == "info":
+            color = t["text"]
+        else:
+            color = t["success"]
         self.status_label.setStyleSheet(f"color: {color};")
 
     # -- perfiles / RGB -----------------------------------------------------
@@ -2130,9 +2182,13 @@ class MainWindow(QMainWindow):
         self.set_status("", False, key="status.reset_all_done", n=len(self.monitors))
 
     def closeEvent(self, event):
-        worker = getattr(self, "_doctor_worker", None)
-        if worker is not None and worker.isRunning():
-            worker.wait(2000)
+        for worker in (
+            getattr(self, "_doctor_worker", None),
+            getattr(self, "_update_worker", None),
+            getattr(self, "_install_worker", None),
+        ):
+            if worker is not None and worker.isRunning():
+                worker.wait(3000)
         super().closeEvent(event)
 
     def _run_doctor(self):
@@ -2140,7 +2196,7 @@ class MainWindow(QMainWindow):
         if worker is not None and worker.isRunning():
             return
         self.doctor_btn.setEnabled(False)
-        self.set_status("", False, key="status.doctor_running")
+        self.set_status("", False, key="status.doctor_running", kind="info")
         worker = DoctorWorker()
         self._doctor_worker = worker
         worker.finished_report.connect(self._show_doctor_report)
@@ -2151,8 +2207,9 @@ class MainWindow(QMainWindow):
         self.doctor_btn.setEnabled(True)
         self.set_status(
             "",
-            code == 0,
+            code != 0,
             key="status.doctor_ok" if code == 0 else "status.doctor_errors",
+            kind="info" if code == 0 else "error",
         )
         dlg = QDialog(self)
         dlg.setWindowTitle(self.L("doctor_title"))
@@ -2189,6 +2246,181 @@ class MainWindow(QMainWindow):
         save_btn.clicked.connect(save_report)
         close_btn.clicked.connect(dlg.accept)
         dlg.exec()
+
+    def _check_updates(self):
+        worker = getattr(self, "_update_worker", None)
+        if worker is not None and worker.isRunning():
+            return
+        self.updates_btn.setEnabled(False)
+        self.set_status("", False, key="status.updates_checking", kind="info")
+        worker = UpdateWorker()
+        self._update_worker = worker
+        worker.finished_result.connect(self._show_update_result)
+        worker.start()
+
+    def _show_update_result(self, result):
+        self._update_worker = None
+        self.updates_btn.setEnabled(True)
+        if not result.get("ok"):
+            self.set_status("", True, key="status.updates_error")
+            self._show_update_dialog(result)
+            return
+        if result.get("update"):
+            self.set_status(
+                "",
+                False,
+                key="status.updates_available",
+                version=result.get("latest"),
+                kind="info",
+            )
+        else:
+            self.set_status(
+                "",
+                False,
+                key="status.updates_current",
+                version=result.get("latest"),
+                kind="info",
+            )
+        self._show_update_dialog(result)
+
+    def _show_update_dialog(self, result):
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.L("updates_title"))
+        dlg.resize(820, 640)
+        layout = QVBoxLayout(dlg)
+
+        if not result.get("ok"):
+            message = self.L("updates_no_release") if result.get("not_found") else self.L("updates_error")
+            if result.get("error"):
+                message += "\n\n" + result["error"]
+            label = QLabel(message)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+            buttons = QHBoxLayout()
+            buttons.addStretch(1)
+            if result.get("repo"):
+                open_btn = QPushButton(self.L("updates_open_repo"))
+                buttons.addWidget(open_btn)
+                open_btn.clicked.connect(
+                    lambda: webbrowser.open(f"https://github.com/{result['repo']}")
+                )
+            close_btn = QPushButton(self.L("doctor_close"))
+            buttons.addWidget(close_btn)
+            layout.addLayout(buttons)
+            close_btn.clicked.connect(dlg.accept)
+            dlg.exec()
+            return
+
+        release = result.get("release") or {}
+        current = result.get("current_version") or update_core.version_text(
+            result.get("current") or app_version()
+        )
+        latest = result.get("latest_version") or update_core.version_text(result.get("latest") or "")
+        info = QVBoxLayout()
+        info.addWidget(QLabel(self.L("updates_current", version=current)))
+        info.addWidget(QLabel(self.L("updates_latest", version=latest)))
+        layout.addLayout(info)
+        layout.addWidget(QLabel(self.L("updates_available") if result.get("update") else self.L("updates_up_to_date")))
+        layout.addWidget(QLabel(self.L("updates_changelog")))
+        edit = QTextEdit(release.get("body") or "")
+        edit.setReadOnly(True)
+        edit.setMaximumHeight(260)
+        layout.addWidget(edit)
+        note = QLabel("")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        install_btn = None
+        if result.get("update"):
+            install_btn = QPushButton(self.L("updates_download"))
+            buttons.addWidget(install_btn)
+        open_btn = QPushButton(
+            self.L("updates_open_release") if result.get("update") else self.L("updates_open_repo")
+        )
+        buttons.addWidget(open_btn)
+        close_btn = QPushButton(self.L("doctor_close"))
+        buttons.addWidget(close_btn)
+        layout.addLayout(buttons)
+
+        def open_link():
+            url = release.get("html_url") or ""
+            if not url and result.get("repo"):
+                url = f"https://github.com/{result['repo']}"
+            if url:
+                webbrowser.open(url)
+
+        open_btn.clicked.connect(open_link)
+        close_btn.clicked.connect(dlg.accept)
+        if install_btn is not None:
+            install_btn.clicked.connect(
+                lambda: self._install_update(release, dlg, install_btn, open_btn, note)
+            )
+        dlg.exec()
+
+    def _install_update(self, release, dlg, install_btn, open_btn, note):
+        if (APP_DIR / ".git").exists():
+            QMessageBox.warning(
+                dlg,
+                self.L("updates_title"),
+                "Estás ejecutando desde un repositorio de desarrollo; usa git pull en lugar de actualizar.",
+            )
+            return
+        if not os.access(APP_DIR, os.W_OK):
+            QMessageBox.warning(
+                dlg,
+                self.L("updates_title"),
+                "El directorio de instalación no es escribible. Usa el instalador o ejecuta con los permisos necesarios.",
+            )
+            return
+        install_btn.setEnabled(False)
+        open_btn.setEnabled(False)
+        note.setText(self.L("updates_installing"))
+        worker = UpdateInstallWorker(release)
+        self._install_worker = worker
+        worker.finished_result.connect(
+            lambda result: self._on_update_installed(result, dlg, install_btn, open_btn, note)
+        )
+        worker.start()
+
+    def _on_update_installed(self, result, dlg, install_btn, open_btn, note):
+        self._install_worker = None
+        backup = result.get("backup")
+        if result.get("ok"):
+            install_btn.setText(self.L("updates_install_ok"))
+            install_btn.setEnabled(False)
+            open_btn.setEnabled(False)
+            message = self.L("updates_install_ok")
+            if backup:
+                message += "\n\n" + self.L("updates_backup", path=backup)
+            note.setText(message)
+            QTimer.singleShot(1500, self._restart_app)
+            return
+        install_btn.setEnabled(True)
+        install_btn.setText(self.L("updates_retry"))
+        open_btn.setEnabled(True)
+        message = self.L("updates_install_error")
+        if result.get("error"):
+            message += "\n\n" + result["error"]
+        if backup:
+            message += "\n\n" + self.L("updates_backup", path=backup)
+        note.setText(message)
+
+    def _restart_app(self):
+        launcher = shutil.which("control-pantalla")
+        if not launcher:
+            candidate = Path.home() / ".local" / "bin" / "control-pantalla"
+            if candidate.exists():
+                launcher = str(candidate)
+        if launcher:
+            try:
+                os.execv(launcher, [launcher])
+                return
+            except OSError:
+                pass
+        subprocess.Popen([sys.executable, str(APP_DIR / "control_pantalla.py")])
+        QApplication.quit()
 
     # -- snapshot / restaurar estado (para perfiles y undo/redo) -----------
     def _snapshot_state(self):

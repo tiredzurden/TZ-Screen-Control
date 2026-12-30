@@ -92,6 +92,7 @@ install_app() {
     install -m 755 "$ROOT/control_pantalla.py" "$APP_DIR/control_pantalla.py"
     install -m 644 "$ROOT/i18n.py" "$APP_DIR/i18n.py"
     install -m 644 "$ROOT/ddc_core.py" "$APP_DIR/ddc_core.py"
+    install -m 644 "$ROOT/update_core.py" "$APP_DIR/update_core.py"
     install -m 644 "$ROOT/assets/fonts/"*.ttf "$APP_DIR/fonts/"
     install -m 644 "$ROOT/assets/icons/control-pantalla.svg" "$APP_DIR/control-pantalla.svg"
     install -m 644 "$ROOT/assets/icons/control-pantalla.svg" "$ICON_PATH"

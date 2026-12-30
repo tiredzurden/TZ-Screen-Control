@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Control de Pantalla
+Name[es]=Control de Pantalla
+Name[en]=Display Control
+Comment=Brillo, contraste, color, temperatura y nitidez para monitores DDC/CI
+Exec="@EXEC@"
+Icon=@ICON@
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=monitor;pantalla;brillo;contraste;temperatura;color;saturacion;nitidez;ddc;ddcutil;
+StartupNotify=true

@@ -1,0 +1,253 @@
+# Control de Pantalla
+
+Aplicación de escritorio para **KDE Plasma 6 (Wayland/X11)** que controla cualquier monitor compatible con **DDC/CI** y añade ajustes de imagen por software mediante efectos de KWin.
+
+Sustituye a herramientas como `ddcui` o `vdu_controls` con una interfaz propia, tematizable y en español.
+
+![Control de Pantalla](docs/screenshots/cyan.png)
+
+## Características
+
+- **Detección automática de monitores** con `ddcutil detect --brief`:
+  - Selector de monitor si hay más de uno.
+  - Lee las capacidades MCCS de cada monitor (`ddcutil capabilities`) y muestra/oculta cada control según lo que soporte.
+  - Respeta los máximos VCP reales de cada control (por ejemplo, RGB 0–100 o 0–255).
+- **Brillo y contraste** por DDC/CI (`VCP 0x10`, `0x12`).
+- **Saturación y tinte por hardware** (`VCP 0x8A`, `0x90`) si el monitor los soporta.
+- **Preset de color** (`VCP 0x14`) leyendo los valores declarados por el monitor (sRGB, 6500 K, User 1, etc.).
+- **Temperatura de color** (3000–10000 K) y **RGB manual** (`VCP 0x16`, `0x18`, `0x1A`):
+  - La app **aprende automáticamente** cómo activar el modo Usuario de cada monitor, sin depender de un modelo concreto.
+  - Escala las ganancias respecto al valor neutro y máximo reales del monitor.
+  - Guarda el perfil aprendido por monitor (modelo + serie/connector) en `~/.config/control-pantalla/config.json`.
+- **Color por software en todo el escritorio (KWin)**:
+  - Saturación 0–200 % y tono −180° a +180°.
+  - Efecto propio `kwin4_effect_color_tune` (shader de espacio YIQ).
+- **Nitidez en todo el escritorio (KWin)**:
+  - 0–150 % de intensidad, radio 0.5–5.0, tres algoritmos: **Unsharp Mask**, **AMD CAS** y **Convolución 3×3**.
+  - Efecto `kwin4_effect_sharpener` (adaptado del proyecto GPL `gnuts/kwin-effects-sharpener`), configurable también desde *Configuración del sistema → Gestión de ventanas → Efectos de escritorio → Sharpen*.
+- **Interfaz futurista** con 6 temas (Neón Cian, Synthwave, Matrix, Ámbar Solar, Aurora, Crimson) y fuentes Orbitron/Rajdhani incluidas.
+- **Sin dependencias de Python fuera de PyQt6**: todo el acceso a DDC/CI se hace llamando a `ddcutil`.
+
+## Capturas
+
+| Neón Cian | Synthwave |
+| --- | --- |
+| ![Neón Cian](docs/screenshots/cyan.png) | ![Synthwave](docs/screenshots/synthwave.png) |
+
+## Requisitos
+
+### Para la app (DDC/CI)
+
+- Linux con entorno de escritorio (probado en KDE Plasma 6.8 / KWin 6.8.4, Wayland).
+- [`ddcutil`](https://www.ddcutil.com/) 2.x/3.x en el `PATH`:
+  - Arch/CachyOS: `sudo pacman -S ddcutil`
+  - Debian/Ubuntu: `sudo apt install ddcutil`
+  - Fedora: `sudo dnf install ddcutil`
+- Python 3.10 o superior con **PyQt6**:
+  - Arch/CachyOS: `sudo pacman -S python-pyqt6`
+  - Debian/Ubuntu: `sudo apt install python3-pyqt6`
+  - Fedora: `sudo dnf install python3-pyqt6`
+  - Alternativa: el instalador crea un entorno virtual con `pip install PyQt6` si no encuentra PyQt6 en el sistema.
+- Acceso de lectura/escritura a `/dev/i2c-*` (ver [Permisos DDC/CI](#permisos-ddc-para-i2c)).
+
+### Para compilar los efectos KWin (opcional)
+
+Los ajustes de **Color · Software** y **Nitidez** necesitan dos plugins de KWin compilados para tu versión de KDE Plasma 6:
+
+- `cmake` ≥ 3.20, `ninja` (o `make`), compilador C++20 (`g++`).
+- `extra-cmake-modules` (ECM ≥ 6.0).
+- Cabeceras de desarrollo de **KWin 6** (`kwin` en Arch incluye `/usr/include/kwin` y `/usr/lib/cmake/KWin`).
+- Frameworks KDE 6: `kconfig`, `kconfigwidgets`, `kcoreaddons`, `kwindowsystem`, `ki18n`, `kglobalaccel`, `kcmutils`.
+- Qt 6: `Core`, `Gui`, `Widgets`, `DBus`.
+
+En Arch/CachyOS:
+
+```bash
+sudo pacman -S --needed base-devel cmake ninja extra-cmake-modules \
+    kwin kconfig kconfigwidgets kcoreaddons kwindowsystem ki18n kglobalaccel kcmutils \
+    qt6-base qt6-tools
+```
+
+> Los plugins se compilan contra las cabeceras de tu KWin y se instalan en `/usr/lib/qt6/plugins/kwin/effects/` y `/usr/share/kwin/shaders/`. No se distribuyen binarios genéricos porque la ABI de KWin cambia entre versiones.
+
+## Instalación
+
+```bash
+git clone https://github.com/TU_USUARIO/control-de-pantalla.git
+cd control-de-pantalla
+
+# App + efectos KWin (pide permisos de administrador para copiar los plugins a /usr)
+./scripts/install.sh
+
+# Solo la app (sin efectos de software)
+./scripts/install.sh --no-effects
+
+# Solo compilar/instalar los efectos KWin
+./scripts/install.sh --effects-only
+```
+
+El instalador:
+
+1. Copia la app a `~/.local/share/control-pantalla/`.
+2. Instala el lanzador `~/.local/bin/control-pantalla`, la entrada de menú y el icono.
+3. Comprueba PyQt6; si falta, crea un venv local e instala `requirements.txt`.
+4. Compila los efectos KWin en `build/effects/`, los copia a `/usr` usando `sudo`/`pkexec` y copia los shaders a `~/.local/share/kwin/shaders/`.
+
+Después abre **Control de Pantalla** desde el menú de aplicaciones o ejecuta:
+
+```bash
+control-pantalla
+```
+
+Para desinstalar:
+
+```bash
+./scripts/uninstall.sh                 # app (conserva la configuración)
+./scripts/uninstall.sh --purge         # app + configuración
+./scripts/uninstall.sh --with-effects  # app + plugins/shaders de /usr (root)
+```
+
+## Permisos DDC para i2c
+
+`ddcutil` necesita leer y escribir en `/dev/i2c-*`. Si `ddcutil detect --brief` falla con un error de permisos:
+
+### Opción A: grupos del sistema (recomendado)
+
+En muchos sistemas (Arch/CachyOS incluido) los dispositivos `/dev/i2c-*` pertenecen al grupo `i2c` o `video`:
+
+```bash
+# Comprueba el grupo real
+ls -l /dev/i2c-*
+
+# Añade tu usuario al grupo que corresponda (i2c, video, ...)
+sudo usermod -aG i2c "$USER"    # o: sudo usermod -aG video "$USER"
+# Cierra sesión y vuelve a entrar
+```
+
+### Opción B: regla udev
+
+```bash
+sudo groupadd -r i2c 2>/dev/null || true
+sudo usermod -aG i2c "$USER"
+sudo install -m 644 packaging/60-ddcutil-i2c.rules /etc/udev/rules.d/60-ddcutil-i2c.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+# Cierra sesión y vuelve a entrar
+```
+
+Comprueba que todo está listo con:
+
+```bash
+ddcutil detect --brief
+ddcutil capabilities
+```
+
+## Uso
+
+- **MONITOR** (arriba a la derecha): si hay varios monitores DDC/CI, elige el que quieres controlar. La app recuerda el último usado.
+- **SINCRONIZAR**: vuelve a detectar monitores (útil tras conectar/desconectar pantallas) y relee valores, capacidades y estado de los efectos KWin.
+- **MONITOR · DDC/CI**:
+  - Brillo y contraste.
+  - Saturación DDC y Tinte DDC solo aparecen si el monitor declara `VCP 0x8A`/`0x90` y responden.
+  - Los controles no soportados quedan desactivados con un tooltip indicando el código VCP que falta.
+- **COLOR · MONITOR**:
+  - **Preset color**: lista de presets `VCP 0x14` leída de las capacidades del monitor.
+  - **Temperatura**: 3000–10000 K. Al moverla se calculan las ganancias RGB. La primera vez que se usa, la app entra en modo Usuario y aprende qué valor de `VCP 0x14` activa realmente ese modo en tu monitor.
+  - **RGB manual**: sliders Rojo/Verde/Azul con el máximo real del monitor.
+  - La temperatura se recalcula al mover RGB y viceversa.
+  - Los botones rápidos *Cálido 4000 K*, *Neutro 6500 K* y *Frío 9000 K* ajustan la temperatura.
+- **COLOR · SOFTWARE (KWIN)**:
+  - Saturación (0–200 %), Tono (−180° a +180°) y botón *Neutro*.
+  - Afecta a todas las ventanas de KDE Plasma mediante `kwin4_effect_color_tune`.
+  - Si el efecto no está instalado, los controles se desactivan y la nota indica cómo instalarlo.
+- **NITIDEZ · KWIN**:
+  - Intensidad (0–150 %), algoritmo y radio (solo Unsharp Mask).
+  - A 0 % el efecto se descarga por completo; a partir de 1 % se carga y se aplica a todas las ventanas (excepto escritorio y docks).
+  - También se puede configurar desde *Configuración del sistema → Gestión de ventanas → Efectos de escritorio → Sharpen*.
+
+### Notas sobre la temperatura de color
+
+- El valor neutro de referencia (6500 K) se toma de las ganancias RGB que el monitor tenga en la primera lectura; por eso se guarda por monitor en `config.json` (`rgb_neutral`) junto con el máximo (`rgb_max`). Así funciona igual en monitores con RGB 0–100, 0–255 o con neutro 50/100.
+- Si tu monitor aplica las ganancias RGB solo en modo Usuario, la app lo activa antes de escribirlas. En firmwares con comportamientos particulares (por ejemplo, el MSI G27CQ4 E2 con firmware FALCON, que lee `0x0B` como *User 1* pero necesita que se escriba `0x0A`), el aprendizaje automático prueba primero los valores de usuario declarados y luego alternativas hasta verificar la lectura de `VCP 0x14`.
+- El perfil aprendido se puede borrar eliminando la entrada del monitor en `~/.config/control-pantalla/config.json` (o todo el archivo) y pulsando *SINCRONIZAR*.
+- El primer cambio de temperatura en un monitor nuevo puede tardar unos segundos mientras aprende el preset Usuario; los siguientes son inmediatos.
+
+### Notas sobre los efectos KWin
+
+- `kwin4_effect_sharpener` es una adaptación de [gnuts/kwin-effects-sharpener](https://github.com/gnuts/kwin-effects-sharpener) v0.4.1 (GPL-3.0-or-later). Cambios respecto al original:
+  - Lista `WindowClasses` vacía = aplicar a **todas** las ventanas normales (el original la interpretaba como "ninguna").
+  - Eliminado el campo `Id` del `metadata.json` para evitar el aviso de KWin 6.8.
+- `kwin4_effect_color_tune` es un efecto propio (GPL-3.0-or-later) que aplica saturación y rotación de tono en espacio YIQ a todas las ventanas.
+- Los shaders se buscan en `~/.local/share/kwin/shaders/` y `/usr/share/kwin/shaders/`.
+- Si un efecto no carga, revisa el log de KWin:
+  ```bash
+  journalctl --user -u plasma-kwin_wayland --since '5 min ago' | grep -iE 'kwin|shader|color_tune|sharpener'
+  ```
+- Al compilar los efectos tú mismo, la app detecta si están instalados mediante D-Bus (`isEffectSupported`). No hace falta reiniciar KWin tras instalarlos; se cargan al usar la app.
+
+## Solución de problemas
+
+| Síntoma | Causa probable | Solución |
+| --- | --- | --- |
+| `DDC/CI no disponible: Permission denied` | Tu usuario no puede acceder a `/dev/i2c-*` | Añade tu usuario al grupo `i2c`/`video` o instala la regla udev y vuelve a iniciar sesión. |
+| `ddcutil no encontrado` | Falta el paquete | Instala `ddcutil` y pulsa *SINCRONIZAR*. |
+| El monitor aparece pero brillo/contraste desactivados | El monitor no declara ni responde a `VCP 0x10`/`0x12` | Comprueba `ddcutil capabilities`; algunos monitores solo exponen DDC/CI en DisplayPort o con una opción del OSD activada. |
+| La temperatura no cambia el color | El monitor no tiene ganancias RGB o el modo Usuario no se activa | Revisa `ddcutil capabilities`; usa el **Preset color** o los ajustes de **Color · Software**. Borra el perfil del monitor en `config.json` y vuelve a probar. |
+| `Color · Software` o `Nitidez` desactivados | Efectos KWin no instalados | Ejecuta `./scripts/install.sh --effects-only` (requiere dependencias de compilación). |
+| La app no arranca y menciona `PyQt6` | Falta PyQt6 o el venv | Instala `python-pyqt6` o vuelve a ejecutar `./scripts/install.sh`. |
+| Un monitor nuevo no aparece | Está apagado, en suspensión o sin enlace DDC/CI | Enciéndelo, conecta el cable y pulsa *SINCRONIZAR*. |
+
+## Estructura del proyecto
+
+```text
+control-de-pantalla/
+├── control_pantalla.py          # App PyQt6 (interfaz + DDC + KWin)
+├── ddc_core.py                  # Lógica DDC/CI, parsers y temperatura (sin PyQt)
+├── assets/
+│   ├── fonts/                   # Orbitron y Rajdhani (SIL OFL 1.1)
+│   └── icons/control-pantalla.svg
+├── kwin-effects/
+│   ├── sharpener/               # Efecto KWin (fork de gnuts/kwin-effects-sharpener)
+│   └── color-tune/              # Efecto KWin de saturación/tono
+├── scripts/
+│   ├── install.sh
+│   ├── uninstall.sh
+│   ├── build-effects.sh
+│   └── make-release.sh
+├── packaging/
+│   ├── control-pantalla.desktop.in
+│   └── 60-ddcutil-i2c.rules
+├── tests/test_ddc_core.py
+├── docs/screenshots/
+├── POST.md                      # Texto para publicar la release
+├── CHANGELOG.md
+├── LICENSE                      # GPL-3.0-or-later
+├── requirements.txt
+└── VERSION
+```
+
+## Desarrollo y tests
+
+```bash
+# Tests unitarios (sin PyQt6)
+python3 -m unittest discover -s tests -v
+
+# Compilar efectos en staging sin tocar /usr
+CMAKE_PREFIX_PATH=/ruta/a/ecm ./scripts/build-effects.sh --stage build/effects-stage
+
+# Generar tarball de release + SHA256 en dist/
+./scripts/make-release.sh
+```
+
+Si el `cmake` del sistema no encuentra ECM o KF6 instalados en una ruta no estándar:
+
+```bash
+CMAKE=/ruta/cmake CMAKE_PREFIX_PATH=/ruta/prefijo ECM_DIR=/ruta/ECM/cmake \
+    ./scripts/build-effects.sh --stage build/effects-stage
+```
+
+## Créditos y licencia
+
+- Proyecto: **Control de Pantalla** © 2026.
+- `kwin-effects/sharpener`: basado en [gnuts/kwin-effects-sharpener](https://github.com/gnuts/kwin-effects-sharpener) © 2026 Matthias Nüßle, GPL-3.0-or-later. Licencia original en `LICENSE`.
+- Fuentes **Orbitron** (© The Orbitron Project Authors) y **Rajdhani** (© Indian Type Foundry), SIL Open Font License 1.1; textos en `assets/fonts/licenses/`.
+- Este proyecto se distribuye bajo **GPL-3.0-or-later** (ver `LICENSE`).

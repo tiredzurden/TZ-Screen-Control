@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name="kwinrc"/>
+  <group name="Effect-kwin4_effect_sharpener">
+    <entry name="Algorithm" type="Enum">
+      <choices>
+        <choice name="UnsharpMask"/>
+        <choice name="CAS"/>
+        <choice name="Convolution"/>
+      </choices>
+      <default>UnsharpMask</default>
+    </entry>
+    <entry name="Strength" type="Double">
+      <default>0.5</default>
+      <min>0.0</min>
+      <max>2.0</max>
+    </entry>
+    <entry name="Radius" type="Double">
+      <default>1.0</default>
+      <min>0.5</min>
+      <max>5.0</max>
+    </entry>
+    <entry name="WindowClasses" type="StringList">
+      <default></default>
+    </entry>
+  </group>
+</kcfg>

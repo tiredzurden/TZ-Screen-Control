@@ -1,0 +1,1709 @@
+#!/usr/bin/env python3
+"""Control de Pantalla: brillo, contraste, color, temperatura y nitidez.
+
+Funciona con cualquier monitor DDC/CI detectado por ddcutil. Los controles de
+nitidez y color de software se implementan con dos efectos de KWin para KDE
+Plasma 6 (kwin4_effect_sharpener y kwin4_effect_color_tune).
+"""
+
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QColor,
+    QFontDatabase,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPalette,
+    QPen,
+    QRadialGradient,
+)
+from PyQt6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QSizePolicy,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ddc_core import (
+    RGB_CODES,
+    VCP_BRIGHTNESS,
+    VCP_CONTRAST,
+    VCP_PRESET,
+    VCP_SATURATION,
+    VCP_TINT,
+    apply_color_gains,
+    apply_user_preset,
+    find_user_presets,
+    gains_to_kelvin,
+    kelvin_to_gains,
+    max_of,
+    run_cmd,
+    scan_monitors,
+    set_vcp,
+    short_error,
+)
+
+SHARP_GROUP = "Effect-kwin4_effect_sharpener"
+SHARP_EFFECT = "kwin4_effect_sharpener"
+COLOR_GROUP = "Effect-kwin4_effect_color_tune"
+COLOR_EFFECT = "kwin4_effect_color_tune"
+CONFIG_FILE = Path.home() / ".config" / "control-pantalla" / "config.json"
+
+THEMES = {
+    "cyan": {
+        "name": "Neón Cian",
+        "bg1": "#050b16",
+        "bg2": "#0a1222",
+        "panel": "#0b1626",
+        "track": "#16283d",
+        "accent": "#00e5ff",
+        "accent2": "#7c3aed",
+        "text": "#e6f7ff",
+        "muted": "#7b98b3",
+        "success": "#38f5b5",
+        "error": "#ff5c8a",
+    },
+    "synthwave": {
+        "name": "Synthwave",
+        "bg1": "#10061a",
+        "bg2": "#1b0b2d",
+        "panel": "#1a0f2e",
+        "track": "#321a4d",
+        "accent": "#ff2bd6",
+        "accent2": "#7c4dff",
+        "text": "#ffe9ff",
+        "muted": "#b996d6",
+        "success": "#5ff2c8",
+        "error": "#ff6b6b",
+    },
+    "matrix": {
+        "name": "Matrix",
+        "bg1": "#03100a",
+        "bg2": "#061a10",
+        "panel": "#071c12",
+        "track": "#123324",
+        "accent": "#00ff9c",
+        "accent2": "#37d67a",
+        "text": "#e2ffe9",
+        "muted": "#7fbd97",
+        "success": "#b6ff5c",
+        "error": "#ff5f5f",
+    },
+    "amber": {
+        "name": "Ámbar Solar",
+        "bg1": "#120b04",
+        "bg2": "#1e1307",
+        "panel": "#1f1508",
+        "track": "#3a2810",
+        "accent": "#ffb020",
+        "accent2": "#ff5e00",
+        "text": "#fff1d6",
+        "muted": "#c9a26b",
+        "success": "#ffe066",
+        "error": "#ff6b4a",
+    },
+    "aurora": {
+        "name": "Aurora",
+        "bg1": "#051018",
+        "bg2": "#0a1b26",
+        "panel": "#0a1d29",
+        "track": "#153a4a",
+        "accent": "#3fd0ff",
+        "accent2": "#5eead4",
+        "text": "#e6fbff",
+        "muted": "#86b3c2",
+        "success": "#5ef2b8",
+        "error": "#ff6b8a",
+    },
+    "crimson": {
+        "name": "Crimson",
+        "bg1": "#100508",
+        "bg2": "#1f0a11",
+        "panel": "#200b12",
+        "track": "#421522",
+        "accent": "#ff3b5c",
+        "accent2": "#ff8a3d",
+        "text": "#ffe9ed",
+        "muted": "#c98f9c",
+        "success": "#7df2a8",
+        "error": "#ffb84d",
+    },
+}
+
+
+def rgba(hex_color, alpha):
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r}, {g}, {b}, {alpha})"
+
+
+# ---------------------------------------------------------------------------
+# Configuración y fuentes
+# ---------------------------------------------------------------------------
+
+def load_config():
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            if not isinstance(data.get("monitors"), dict):
+                data["monitors"] = {}
+            return data
+    except Exception:  # noqa: BLE001
+        pass
+    return {"monitors": {}}
+
+
+def save_config(data):
+    for _ in range(3):
+        try:
+            CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+            return
+        except RuntimeError:
+            time.sleep(0.03)
+        except Exception:  # noqa: BLE001
+            return
+
+
+def load_fonts():
+    here = Path(__file__).resolve().parent
+    candidates = (
+        here / "fonts",
+        here / "assets" / "fonts",
+    )
+    for base in candidates:
+        if not base.is_dir():
+            continue
+        for name in (
+            "Rajdhani-Regular.ttf",
+            "Rajdhani-Medium.ttf",
+            "Rajdhani-Bold.ttf",
+            "Orbitron.ttf",
+        ):
+            path = base / name
+            if path.exists():
+                QFontDatabase.addApplicationFont(str(path))
+
+
+def find_icon():
+    here = Path(__file__).resolve().parent
+    for path in (
+        here / "control-pantalla.svg",
+        here / "assets" / "icons" / "control-pantalla.svg",
+    ):
+        if path.exists():
+            return path
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Efectos KWin
+# ---------------------------------------------------------------------------
+
+def kread(group, key, default):
+    rc, out, _err = run_cmd(
+        [
+            "kreadconfig6",
+            "--file",
+            "kwinrc",
+            "--group",
+            group,
+            "--key",
+            key,
+            "--default",
+            str(default),
+        ],
+        timeout=3,
+    )
+    if rc == 0 and out.strip() != "":
+        return out.strip()
+    return str(default)
+
+
+def kwrite(group, key, value):
+    rc, _out, _err = run_cmd(
+        [
+            "kwriteconfig6",
+            "--file",
+            "kwinrc",
+            "--group",
+            group,
+            "--key",
+            key,
+            str(value),
+        ],
+        timeout=3,
+    )
+    return rc == 0
+
+
+def effect_dbus(method, effect_name):
+    return run_cmd(
+        [
+            "qdbus6",
+            "org.kde.KWin",
+            "/Effects",
+            f"org.kde.kwin.Effects.{method}",
+            effect_name,
+        ],
+        timeout=3,
+    )
+
+
+def effect_supported(effect_name):
+    rc, out, _err = effect_dbus("isEffectSupported", effect_name)
+    return rc == 0 and out.strip().lower() == "true"
+
+
+def is_effect_loaded(effect_name):
+    rc, out, _err = effect_dbus("isEffectLoaded", effect_name)
+    return rc == 0 and out.strip().lower() == "true"
+
+
+def read_sharp():
+    cfg = {
+        "algorithm": 0,
+        "strength": 0.5,
+        "radius": 1.0,
+        "loaded": False,
+        "supported": effect_supported(SHARP_EFFECT),
+    }
+    try:
+        cfg["algorithm"] = int(float(kread(SHARP_GROUP, "Algorithm", 0)))
+    except ValueError:
+        pass
+    try:
+        cfg["strength"] = float(kread(SHARP_GROUP, "Strength", 0.5))
+    except ValueError:
+        pass
+    try:
+        cfg["radius"] = float(kread(SHARP_GROUP, "Radius", 1.0))
+    except ValueError:
+        pass
+    cfg["loaded"] = is_effect_loaded(SHARP_EFFECT)
+    return cfg
+
+
+def read_color_tune():
+    cfg = {
+        "saturation": 1.0,
+        "hue": 0.0,
+        "loaded": False,
+        "supported": effect_supported(COLOR_EFFECT),
+    }
+    try:
+        cfg["saturation"] = float(kread(COLOR_GROUP, "Saturation", 1.0))
+    except ValueError:
+        pass
+    try:
+        cfg["hue"] = float(kread(COLOR_GROUP, "Hue", 0.0))
+    except ValueError:
+        pass
+    cfg["loaded"] = is_effect_loaded(COLOR_EFFECT)
+    return cfg
+
+
+def apply_sharp(algorithm, strength, radius):
+    if not effect_supported(SHARP_EFFECT):
+        return (
+            False,
+            "efecto KWin no instalado (ejecuta scripts/install.sh)",
+        )
+    kwrite(SHARP_GROUP, "Algorithm", int(algorithm))
+    kwrite(SHARP_GROUP, "Strength", f"{max(0.0, min(2.0, float(strength))):.3f}")
+    kwrite(SHARP_GROUP, "Radius", f"{max(0.5, min(5.0, float(radius))):.2f}")
+
+    if strength <= 0.001:
+        kwrite("Plugins", f"{SHARP_EFFECT}Enabled", "false")
+        effect_dbus("unloadEffect", SHARP_EFFECT)
+        return True, ""
+
+    kwrite("Plugins", f"{SHARP_EFFECT}Enabled", "true")
+    rc, out, err = effect_dbus("loadEffect", SHARP_EFFECT)
+    if rc != 0:
+        return False, short_error(out, err)
+    rc, out, err = effect_dbus("reconfigureEffect", SHARP_EFFECT)
+    if rc != 0:
+        return False, short_error(out, err)
+    return True, ""
+
+
+def apply_color_tune(saturation, hue):
+    if not effect_supported(COLOR_EFFECT):
+        return (
+            False,
+            "efecto KWin no instalado (ejecuta scripts/install.sh)",
+        )
+    saturation = max(0.0, min(2.0, float(saturation)))
+    hue = max(-180.0, min(180.0, float(hue)))
+    kwrite(COLOR_GROUP, "Saturation", f"{saturation:.3f}")
+    kwrite(COLOR_GROUP, "Hue", f"{hue:.2f}")
+
+    neutral = abs(saturation - 1.0) < 0.001 and abs(hue) < 0.05
+    if neutral:
+        kwrite("Plugins", f"{COLOR_EFFECT}Enabled", "false")
+        effect_dbus("unloadEffect", COLOR_EFFECT)
+        return True, ""
+
+    kwrite("Plugins", f"{COLOR_EFFECT}Enabled", "true")
+    rc, out, err = effect_dbus("loadEffect", COLOR_EFFECT)
+    if rc != 0:
+        return False, short_error(out, err)
+    rc, out, err = effect_dbus("reconfigureEffect", COLOR_EFFECT)
+    if rc != 0:
+        return False, short_error(out, err)
+    return True, ""
+
+
+# ---------------------------------------------------------------------------
+# Hilos trabajadores
+# ---------------------------------------------------------------------------
+
+class DdcBridge(QObject):
+    status = pyqtSignal(str, bool)
+    job_done = pyqtSignal(str, object)
+
+
+class DdcWorker(threading.Thread):
+    def __init__(self, bridge):
+        super().__init__(daemon=True)
+        self.bridge = bridge
+        self.cond = threading.Condition()
+        self.pending = {}
+
+    def submit(self, key, label, func):
+        with self.cond:
+            self.pending[key] = (label, func)
+            self.cond.notify()
+
+    def run(self):
+        while True:
+            with self.cond:
+                while not self.pending:
+                    self.cond.wait()
+                key = next(iter(self.pending))
+                label, func = self.pending.pop(key)
+            try:
+                result = func()
+                if not isinstance(result, dict):
+                    result = {"ok": True}
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            ok = bool(result.get("ok", True))
+            if ok:
+                message = result.get("message") or f"{label}: aplicado"
+            else:
+                message = f"{label}: error ({result.get('error') or 'desconocido'})"
+            self.bridge.status.emit(message, not ok)
+            self.bridge.job_done.emit(key, result)
+
+
+class KwinBridge(QObject):
+    status = pyqtSignal(str, bool)
+
+
+class KwinWorker(threading.Thread):
+    def __init__(self, bridge):
+        super().__init__(daemon=True)
+        self.bridge = bridge
+        self.cond = threading.Condition()
+        self.pending = {}
+
+    def submit(self, key, label, func):
+        with self.cond:
+            self.pending[key] = (label, func)
+            self.cond.notify()
+
+    def run(self):
+        while True:
+            with self.cond:
+                while not self.pending:
+                    self.cond.wait()
+                key = next(iter(self.pending))
+                label, func = self.pending.pop(key)
+            try:
+                ok, err = func()
+            except Exception as exc:  # noqa: BLE001
+                ok, err = False, str(exc)
+            if ok:
+                self.bridge.status.emit(f"{label}: aplicado", False)
+            else:
+                self.bridge.status.emit(f"{label}: error ({err})", True)
+
+
+# ---------------------------------------------------------------------------
+# Fondo futurista y estilos
+# ---------------------------------------------------------------------------
+
+class Backdrop(QWidget):
+    def __init__(self, theme):
+        super().__init__()
+        self.theme = theme
+        self.setObjectName("root")
+
+    def set_theme(self, theme):
+        self.theme = theme
+        self.update()
+
+    def paintEvent(self, event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = self.rect()
+        t = self.theme
+
+        grad = QLinearGradient(0, 0, rect.width(), rect.height())
+        grad.setColorAt(0.0, QColor(t["bg1"]))
+        grad.setColorAt(1.0, QColor(t["bg2"]))
+        p.fillRect(rect, grad)
+
+        grid = QColor(t["accent"])
+        grid.setAlpha(16)
+        p.setPen(QPen(grid, 1))
+        step = 44
+        for x in range(0, rect.width(), step):
+            p.drawLine(x, 0, x, rect.height())
+        for y in range(0, rect.height(), step):
+            p.drawLine(0, y, rect.width(), y)
+
+        for cx, cy, radius, color, alpha in (
+            (rect.width() * 0.12, rect.height() * 0.02, 300, t["accent"], 52),
+            (rect.width() * 0.92, rect.height() * 0.96, 340, t["accent2"], 58),
+        ):
+            rg = QRadialGradient(QPointF(cx, cy), radius)
+            c0 = QColor(color)
+            c0.setAlpha(alpha)
+            c1 = QColor(color)
+            c1.setAlpha(0)
+            rg.setColorAt(0.0, c0)
+            rg.setColorAt(1.0, c1)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(rg)
+            p.drawEllipse(QPointF(cx, cy), radius, radius)
+
+        p.setPen(QPen(QColor(t["accent"]), 2))
+        p.drawLine(0, 0, int(rect.width() * 0.32), 0)
+        p.drawLine(int(rect.width() * 0.68), rect.height() - 1, rect.width(), rect.height() - 1)
+        p.end()
+
+
+def build_qss(t):
+    panel = rgba(t["panel"], 236)
+    panel_soft = rgba(t["panel"], 190)
+    border = rgba(t["accent"], 70)
+    border_soft = rgba(t["muted"], 55)
+    hover = rgba(t["accent"], 26)
+    return f"""
+    QWidget {{
+        color: {t['text']};
+        font-family: 'Rajdhani';
+        font-size: 14px;
+    }}
+    QLabel {{
+        background: transparent;
+    }}
+    QLabel#title {{
+        font-family: 'Orbitron';
+        font-size: 21px;
+        font-weight: 900;
+        letter-spacing: 3px;
+        color: {t['accent']};
+    }}
+    QLabel#subtitle {{
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 3px;
+        color: {t['muted']};
+    }}
+    QLabel#micro {{
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: {t['muted']};
+    }}
+    QLabel#value {{
+        font-family: 'Orbitron';
+        font-size: 12px;
+        font-weight: 700;
+        color: {t['accent']};
+    }}
+    QLabel#muted {{
+        font-size: 12px;
+        color: {t['muted']};
+    }}
+    QLabel#status {{
+        font-size: 12px;
+        font-weight: 600;
+    }}
+    QGroupBox {{
+        background-color: {panel};
+        border: 1px solid {border};
+        border-radius: 16px;
+        margin-top: 14px;
+        padding: 18px 16px 14px 16px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: {t['accent']};
+    }}
+    QGroupBox::title {{
+        subcontrol-origin: margin;
+        subcontrol-position: top left;
+        left: 18px;
+        padding: 2px 10px;
+        background-color: {t['bg2']};
+        border: 1px solid {border};
+        border-radius: 8px;
+        color: {t['accent']};
+    }}
+    QGroupBox:disabled {{
+        color: {t['muted']};
+        border: 1px solid {border_soft};
+    }}
+    QSlider::groove:horizontal {{
+        height: 6px;
+        background: {t['track']};
+        border-radius: 3px;
+    }}
+    QSlider::sub-page:horizontal {{
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+            stop:0 {t['accent2']}, stop:1 {t['accent']});
+        border-radius: 3px;
+    }}
+    QSlider::add-page:horizontal {{
+        background: {t['track']};
+        border-radius: 3px;
+    }}
+    QSlider::handle:horizontal {{
+        width: 16px;
+        height: 16px;
+        margin: -6px 0;
+        border-radius: 9px;
+        background: {t['text']};
+        border: 2px solid {t['accent']};
+    }}
+    QSlider::handle:horizontal:hover {{
+        background: {t['accent']};
+        border: 2px solid {t['text']};
+    }}
+    QSlider::groove:horizontal:disabled {{
+        background: {rgba(t['muted'], 40)};
+    }}
+    QSlider::sub-page:horizontal:disabled {{
+        background: {rgba(t['muted'], 80)};
+    }}
+    QSlider::handle:horizontal:disabled {{
+        background: {rgba(t['muted'], 110)};
+        border: 2px solid {rgba(t['muted'], 150)};
+    }}
+    QPushButton {{
+        background-color: {panel_soft};
+        border: 1px solid {border_soft};
+        border-radius: 9px;
+        padding: 6px 10px;
+        color: {t['text']};
+        font-weight: 700;
+        letter-spacing: 0.5px;
+    }}
+    QPushButton:hover {{
+        border: 1px solid {t['accent']};
+        color: {t['accent']};
+        background-color: {hover};
+    }}
+    QPushButton:pressed {{
+        background-color: {t['accent']};
+        color: {t['bg1']};
+    }}
+    QPushButton:disabled {{
+        color: {t['muted']};
+        border: 1px solid {border_soft};
+    }}
+    QPushButton[accent="true"] {{
+        border: 1px solid {t['accent']};
+        color: {t['accent']};
+    }}
+    QPushButton[accent="true"]:hover {{
+        background-color: {t['accent']};
+        color: {t['bg1']};
+    }}
+    QComboBox {{
+        background-color: {panel_soft};
+        border: 1px solid {border_soft};
+        border-radius: 9px;
+        padding: 6px 10px;
+        color: {t['text']};
+        font-weight: 600;
+    }}
+    QComboBox:hover {{
+        border: 1px solid {t['accent']};
+    }}
+    QComboBox:disabled {{
+        color: {t['muted']};
+        border: 1px solid {border_soft};
+    }}
+    QComboBox QAbstractItemView {{
+        background-color: {t['panel']};
+        border: 1px solid {t['accent']};
+        selection-background-color: {t['accent']};
+        selection-color: {t['bg1']};
+        outline: 0;
+    }}
+    QToolTip {{
+        background-color: {t['panel']};
+        color: {t['text']};
+        border: 1px solid {t['accent']};
+        padding: 4px;
+    }}
+    """
+
+
+def build_palette(t):
+    pal = QPalette()
+    pal.setColor(QPalette.ColorRole.Window, QColor(t["bg1"]))
+    pal.setColor(QPalette.ColorRole.WindowText, QColor(t["text"]))
+    pal.setColor(QPalette.ColorRole.Base, QColor(t["panel"]))
+    pal.setColor(QPalette.ColorRole.AlternateBase, QColor(t["bg2"]))
+    pal.setColor(QPalette.ColorRole.Text, QColor(t["text"]))
+    pal.setColor(QPalette.ColorRole.Button, QColor(t["panel"]))
+    pal.setColor(QPalette.ColorRole.ButtonText, QColor(t["text"]))
+    pal.setColor(QPalette.ColorRole.Highlight, QColor(t["accent"]))
+    pal.setColor(QPalette.ColorRole.HighlightedText, QColor(t["bg1"]))
+    pal.setColor(QPalette.ColorRole.ToolTipBase, QColor(t["panel"]))
+    pal.setColor(QPalette.ColorRole.ToolTipText, QColor(t["text"]))
+    return pal
+
+
+# ---------------------------------------------------------------------------
+# Interfaz
+# ---------------------------------------------------------------------------
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Control de Pantalla")
+        icon_path = find_icon()
+        if icon_path:
+            self.setWindowIcon(QIcon(str(icon_path)))
+        else:
+            self.setWindowIcon(QIcon.fromTheme("video-display"))
+        self._loading = True
+        self._status_error = False
+        self._status_text = ""
+        self.monitors = []
+        self.current_monitor = None
+        self.user_confirmed = {}
+
+        self.config = load_config()
+        self.profiles = self.config["monitors"]
+        self.theme_key = self.config.get("theme", "cyan")
+        if self.theme_key not in THEMES:
+            self.theme_key = "cyan"
+
+        self.ddc_bridge = DdcBridge()
+        self.ddc_bridge.status.connect(self.set_status)
+        self.ddc_bridge.job_done.connect(self._on_ddc_job)
+        self.ddc_worker = DdcWorker(self.ddc_bridge)
+        self.ddc_worker.start()
+
+        self.kwin_bridge = KwinBridge()
+        self.kwin_bridge.status.connect(self.set_status)
+        self.kwin_worker = KwinWorker(self.kwin_bridge)
+        self.kwin_worker.start()
+
+        self._build_ui()
+        self._build_timers()
+        self._connect_signals()
+        self.apply_theme(self.theme_key, save=False)
+        self._loading = False
+        self._refresh()
+
+    # -- helpers UI ---------------------------------------------------------
+    def _slider(self, minimum, maximum, value, step=1):
+        s = QSlider(Qt.Orientation.Horizontal)
+        s.setRange(minimum, maximum)
+        s.setValue(value)
+        s.setSingleStep(step)
+        s.setPageStep(max(step, (maximum - minimum) // 10))
+        s.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        return s
+
+    @staticmethod
+    def _value_label(label, width, object_name="value"):
+        label.setObjectName(object_name)
+        label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        label.setFixedWidth(width)
+
+    def _build_ui(self):
+        self.backdrop = Backdrop(THEMES[self.theme_key])
+        self.setCentralWidget(self.backdrop)
+        outer = QVBoxLayout(self.backdrop)
+        outer.setContentsMargins(22, 16, 22, 12)
+        outer.setSpacing(12)
+
+        # Cabecera
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        title_col = QVBoxLayout()
+        title_col.setSpacing(0)
+        title = QLabel("CONTROL DE PANTALLA")
+        title.setObjectName("title")
+        subtitle = QLabel("MONITOR · COLOR · NITIDEZ")
+        subtitle.setObjectName("subtitle")
+        title_col.addWidget(title)
+        title_col.addWidget(subtitle)
+        header.addLayout(title_col)
+        header.addStretch(1)
+
+        monitor_label = QLabel("MONITOR")
+        monitor_label.setObjectName("micro")
+        self.monitor_combo = QComboBox()
+        self.monitor_combo.setMinimumWidth(230)
+        self.monitor_combo.setToolTip("Monitor DDC/CI activo")
+        header.addWidget(monitor_label)
+        header.addWidget(self.monitor_combo)
+        header.addSpacing(8)
+
+        theme_label = QLabel("TEMA")
+        theme_label.setObjectName("micro")
+        self.theme_combo = QComboBox()
+        self.theme_combo.setMinimumWidth(150)
+        for key, t in THEMES.items():
+            self.theme_combo.addItem(t["name"], key)
+        idx = self.theme_combo.findData(self.theme_key)
+        if idx >= 0:
+            self.theme_combo.setCurrentIndex(idx)
+        header.addWidget(theme_label)
+        header.addWidget(self.theme_combo)
+        outer.addLayout(header)
+
+        # Cuerpo en dos columnas
+        body = QHBoxLayout()
+        body.setSpacing(14)
+        left_col = QVBoxLayout()
+        left_col.setSpacing(2)
+        right_col = QVBoxLayout()
+        right_col.setSpacing(2)
+        body.addLayout(left_col, 1)
+        body.addLayout(right_col, 1)
+        outer.addLayout(body, 1)
+
+        # ---------------- MONITOR · DDC/CI ----------------
+        mon_box = QGroupBox("MONITOR · DDC/CI")
+        mgrid = QGridLayout(mon_box)
+        mgrid.setHorizontalSpacing(10)
+        mgrid.setVerticalSpacing(7)
+        mgrid.setColumnStretch(1, 1)
+
+        self.brillo_lbl = QLabel("Brillo")
+        self.brillo = self._slider(0, 100, 70)
+        self.brillo_val = QLabel("—")
+        self._value_label(self.brillo_val, 46)
+        self.contraste_lbl = QLabel("Contraste")
+        self.contraste = self._slider(0, 100, 70)
+        self.contraste_val = QLabel("—")
+        self._value_label(self.contraste_val, 46)
+
+        mgrid.addWidget(self.brillo_lbl, 0, 0)
+        mgrid.addWidget(self.brillo, 0, 1)
+        mgrid.addWidget(self.brillo_val, 0, 2)
+        mgrid.addWidget(self.contraste_lbl, 1, 0)
+        mgrid.addWidget(self.contraste, 1, 1)
+        mgrid.addWidget(self.contraste_val, 1, 2)
+
+        # Saturación y tinte por DDC/CI (solo visibles si el monitor los soporta)
+        self.sat_ddc_lbl = QLabel("Saturación DDC")
+        self.sat_ddc = self._slider(0, 100, 50)
+        self.sat_ddc_val = QLabel("—")
+        self._value_label(self.sat_ddc_val, 46)
+        self.tint_ddc_lbl = QLabel("Tinte DDC")
+        self.tint_ddc = self._slider(0, 100, 50)
+        self.tint_ddc_val = QLabel("—")
+        self._value_label(self.tint_ddc_val, 46)
+        self._ddc_color_widgets = (
+            self.sat_ddc_lbl,
+            self.sat_ddc,
+            self.sat_ddc_val,
+            self.tint_ddc_lbl,
+            self.tint_ddc,
+            self.tint_ddc_val,
+        )
+        mgrid.addWidget(self.sat_ddc_lbl, 2, 0)
+        mgrid.addWidget(self.sat_ddc, 2, 1)
+        mgrid.addWidget(self.sat_ddc_val, 2, 2)
+        mgrid.addWidget(self.tint_ddc_lbl, 3, 0)
+        mgrid.addWidget(self.tint_ddc, 3, 1)
+        mgrid.addWidget(self.tint_ddc_val, 3, 2)
+        for w in self._ddc_color_widgets:
+            w.setVisible(False)
+
+        self.monitor_note = QLabel("")
+        self.monitor_note.setObjectName("muted")
+        self.monitor_note.setWordWrap(True)
+        mgrid.addWidget(self.monitor_note, 4, 0, 1, 3)
+        left_col.addWidget(mon_box)
+
+        # ---------------- COLOR · MONITOR ----------------
+        self.col_box = QGroupBox("COLOR · MONITOR")
+        cgrid = QGridLayout(self.col_box)
+        cgrid.setHorizontalSpacing(10)
+        cgrid.setVerticalSpacing(6)
+        cgrid.setColumnStretch(1, 1)
+
+        self.preset_lbl = QLabel("Preset color")
+        self.preset_combo = QComboBox()
+        self.preset_lbl.setMinimumWidth(78)
+        self.preset_widgets = (self.preset_lbl, self.preset_combo)
+        cgrid.addWidget(self.preset_lbl, 0, 0)
+        cgrid.addWidget(self.preset_combo, 0, 1, 1, 2)
+        for w in self.preset_widgets:
+            w.setVisible(False)
+
+        self.temp_lbl = QLabel("Temperatura")
+        self.temp = self._slider(3000, 10000, 6500, 100)
+        self.temp.setPageStep(500)
+        self.temp_val = QLabel("6500 K")
+        self._value_label(self.temp_val, 68)
+        cgrid.addWidget(self.temp_lbl, 1, 0)
+        cgrid.addWidget(self.temp, 1, 1)
+        cgrid.addWidget(self.temp_val, 1, 2)
+
+        self.quick_btns = []
+        quick_row = QHBoxLayout()
+        quick_row.setSpacing(6)
+        for text, kelvin in (
+            ("Cálido 4000 K", 4000),
+            ("Neutro 6500 K", 6500),
+            ("Frío 9000 K", 9000),
+        ):
+            b = QPushButton(text)
+            b.setToolTip(f"Poner temperatura de color en {kelvin} K")
+            b.clicked.connect(lambda _=False, k=kelvin: self.temp.setValue(k))
+            quick_row.addWidget(b)
+            self.quick_btns.append(b)
+        cgrid.addLayout(quick_row, 2, 0, 1, 3)
+
+        sep = QLabel("RGB MANUAL")
+        sep.setObjectName("micro")
+        cgrid.addWidget(sep, 3, 0, 1, 3)
+
+        self.rgb_sliders = {}
+        self.rgb_labels = {}
+        rgb_row_widgets = []
+        for row, (key, name) in enumerate((("r", "Rojo"), ("g", "Verde"), ("b", "Azul")), start=4):
+            s = self._slider(0, 100, 50)
+            val = QLabel("50")
+            self._value_label(val, 36)
+            lbl = QLabel(name)
+            lbl.setMinimumWidth(58)
+            self.rgb_sliders[key] = s
+            self.rgb_labels[key] = val
+            cgrid.addWidget(lbl, row, 0)
+            cgrid.addWidget(s, row, 1)
+            cgrid.addWidget(val, row, 2)
+            rgb_row_widgets.extend((lbl, s, val))
+
+        self.rgb_widgets = [
+            self.temp_lbl,
+            self.temp,
+            self.temp_val,
+            *self.quick_btns,
+            sep,
+            *rgb_row_widgets,
+        ]
+
+        self.color_note = QLabel("")
+        self.color_note.setObjectName("muted")
+        self.color_note.setWordWrap(True)
+        cgrid.addWidget(self.color_note, 7, 0, 1, 3)
+        left_col.addWidget(self.col_box)
+        left_col.addStretch(1)
+
+        # ---------------- COLOR · SOFTWARE (KWIN) ----------------
+        self.soft_box = QGroupBox("COLOR · SOFTWARE (KWIN)")
+        sgrid = QGridLayout(self.soft_box)
+        sgrid.setHorizontalSpacing(10)
+        sgrid.setVerticalSpacing(7)
+        sgrid.setColumnStretch(1, 1)
+
+        self.saturation = self._slider(0, 200, 100)
+        self.saturation_val = QLabel("100 %")
+        self._value_label(self.saturation_val, 56)
+        self.hue = self._slider(-180, 180, 0)
+        self.hue_val = QLabel("0°")
+        self._value_label(self.hue_val, 56)
+
+        sgrid.addWidget(QLabel("Saturación"), 0, 0)
+        sgrid.addWidget(self.saturation, 0, 1)
+        sgrid.addWidget(self.saturation_val, 0, 2)
+        sgrid.addWidget(QLabel("Tono"), 1, 0)
+        sgrid.addWidget(self.hue, 1, 1)
+        sgrid.addWidget(self.hue_val, 1, 2)
+
+        self.soft_note = QLabel("")
+        self.soft_note.setObjectName("muted")
+        self.soft_note.setWordWrap(True)
+        self.reset_color_btn = QPushButton("Neutro")
+        self.reset_color_btn.setToolTip("Volver a saturación 100 % y tono 0°")
+        self.reset_color_btn.clicked.connect(self._reset_software_color)
+        sgrid.addWidget(self.soft_note, 2, 0, 1, 2)
+        sgrid.addWidget(self.reset_color_btn, 2, 2)
+        self.soft_controls = [self.saturation, self.hue, self.reset_color_btn]
+        right_col.addWidget(self.soft_box)
+
+        # ---------------- NITIDEZ · KWIN ----------------
+        self.sharp_box = QGroupBox("NITIDEZ · KWIN")
+        shgrid = QGridLayout(self.sharp_box)
+        shgrid.setHorizontalSpacing(10)
+        shgrid.setVerticalSpacing(7)
+        shgrid.setColumnStretch(1, 1)
+
+        self.sharp = self._slider(0, 150, 50)
+        self.sharp_val = QLabel("50 %")
+        self._value_label(self.sharp_val, 56)
+        self.algorithm = QComboBox()
+        self.algorithm.addItem("Unsharp Mask", 0)
+        self.algorithm.addItem("AMD CAS", 1)
+        self.algorithm.addItem("Convolución 3×3", 2)
+        self.radius = self._slider(5, 50, 10)
+        self.radius_val = QLabel("1.0")
+        self._value_label(self.radius_val, 56)
+
+        shgrid.addWidget(QLabel("Nitidez"), 0, 0)
+        shgrid.addWidget(self.sharp, 0, 1)
+        shgrid.addWidget(self.sharp_val, 0, 2)
+        shgrid.addWidget(QLabel("Algoritmo"), 1, 0)
+        shgrid.addWidget(self.algorithm, 1, 1, 1, 2)
+        shgrid.addWidget(QLabel("Radio"), 2, 0)
+        shgrid.addWidget(self.radius, 2, 1)
+        shgrid.addWidget(self.radius_val, 2, 2)
+
+        self.sharp_note = QLabel("")
+        self.sharp_note.setObjectName("muted")
+        self.sharp_note.setWordWrap(True)
+        shgrid.addWidget(self.sharp_note, 3, 0, 1, 3)
+        self.sharp_controls = [self.sharp, self.algorithm, self.radius]
+        right_col.addWidget(self.sharp_box)
+        right_col.addStretch(1)
+
+        # Pie
+        foot = QHBoxLayout()
+        self.status_label = QLabel("Detectando monitores…")
+        self.status_label.setObjectName("status")
+        self.status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.refresh_btn = QPushButton("SINCRONIZAR")
+        self.refresh_btn.setProperty("accent", "true")
+        self.refresh_btn.setToolTip("Volver a detectar monitores y releer valores y efectos")
+        foot.addWidget(self.status_label, 1)
+        foot.addWidget(self.refresh_btn)
+        outer.addLayout(foot)
+
+        self.resize(1060, 600)
+        self.setMinimumSize(940, 560)
+
+    def _build_timers(self):
+        self.brillo_timer = QTimer(self)
+        self.brillo_timer.setSingleShot(True)
+        self.brillo_timer.setInterval(110)
+        self.brillo_timer.timeout.connect(self._send_brightness)
+
+        self.contraste_timer = QTimer(self)
+        self.contraste_timer.setSingleShot(True)
+        self.contraste_timer.setInterval(110)
+        self.contraste_timer.timeout.connect(self._send_contrast)
+
+        self.sat_ddc_timer = QTimer(self)
+        self.sat_ddc_timer.setSingleShot(True)
+        self.sat_ddc_timer.setInterval(160)
+        self.sat_ddc_timer.timeout.connect(self._send_sat_ddc)
+
+        self.tint_ddc_timer = QTimer(self)
+        self.tint_ddc_timer.setSingleShot(True)
+        self.tint_ddc_timer.setInterval(160)
+        self.tint_ddc_timer.timeout.connect(self._send_tint_ddc)
+
+        self.color_ddc_timer = QTimer(self)
+        self.color_ddc_timer.setSingleShot(True)
+        self.color_ddc_timer.setInterval(170)
+        self.color_ddc_timer.timeout.connect(self._send_color_ddc)
+
+        self.color_kwin_timer = QTimer(self)
+        self.color_kwin_timer.setSingleShot(True)
+        self.color_kwin_timer.setInterval(120)
+        self.color_kwin_timer.timeout.connect(self._send_color_kwin)
+
+        self.sharp_timer = QTimer(self)
+        self.sharp_timer.setSingleShot(True)
+        self.sharp_timer.setInterval(120)
+        self.sharp_timer.timeout.connect(self._send_sharp)
+
+    def _connect_signals(self):
+        self.brillo.valueChanged.connect(self._on_brightness_changed)
+        self.contraste.valueChanged.connect(self._on_contrast_changed)
+        self.sat_ddc.valueChanged.connect(self._on_sat_ddc_changed)
+        self.tint_ddc.valueChanged.connect(self._on_tint_ddc_changed)
+        self.temp.valueChanged.connect(self._on_temp_changed)
+        self.rgb_sliders["r"].valueChanged.connect(self._on_rgb_changed)
+        self.rgb_sliders["g"].valueChanged.connect(self._on_rgb_changed)
+        self.rgb_sliders["b"].valueChanged.connect(self._on_rgb_changed)
+        self.preset_combo.currentIndexChanged.connect(self._on_preset_changed)
+        self.saturation.valueChanged.connect(self._on_saturation_changed)
+        self.hue.valueChanged.connect(self._on_hue_changed)
+        self.sharp.valueChanged.connect(self._on_sharp_changed)
+        self.radius.valueChanged.connect(self._on_radius_changed)
+        self.algorithm.currentIndexChanged.connect(self._on_algorithm_changed)
+        self.refresh_btn.clicked.connect(self._refresh)
+        self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
+        self.monitor_combo.currentIndexChanged.connect(self._on_monitor_changed)
+
+    # -- temas --------------------------------------------------------------
+    def apply_theme(self, key, save=True):
+        if key not in THEMES:
+            key = "cyan"
+        self.theme_key = key
+        t = THEMES[key]
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(build_qss(t))
+            app.setPalette(build_palette(t))
+        self.backdrop.set_theme(t)
+        if hasattr(self, "theme_combo"):
+            idx = self.theme_combo.findData(key)
+            if idx >= 0 and self.theme_combo.currentIndex() != idx:
+                self.theme_combo.blockSignals(True)
+                self.theme_combo.setCurrentIndex(idx)
+                self.theme_combo.blockSignals(False)
+        self._style_status()
+        if save:
+            self.config["theme"] = key
+            save_config(self.config)
+
+    def _on_theme_changed(self, index):
+        key = self.theme_combo.itemData(index)
+        if key:
+            self.apply_theme(key)
+
+    # -- estado -------------------------------------------------------------
+    def set_status(self, text, error=False):
+        self._status_error = bool(error)
+        self._status_text = text
+        self.status_label.setText(("▲ " if error else "◆ ") + text)
+        self.status_label.setToolTip(text)
+        self._style_status()
+
+    def _style_status(self):
+        t = THEMES[self.theme_key]
+        color = t["error"] if self._status_error else t["success"]
+        self.status_label.setStyleSheet(f"color: {color};")
+
+    # -- perfiles / RGB -----------------------------------------------------
+    def _profile(self, key):
+        prof = self.profiles.get(key)
+        if not isinstance(prof, dict):
+            prof = {}
+            self.profiles[key] = prof
+        return prof
+
+    def _rgb_context(self):
+        mon = self.current_monitor
+        if not mon:
+            return (50, 50, 50), (100, 100, 100)
+        prof = self._profile(mon["key"])
+        neutral = prof.get("rgb_neutral")
+        maxs = prof.get("rgb_max")
+        if not (isinstance(neutral, list) and len(neutral) == 3):
+            neutral = [50, 50, 50]
+        if not (isinstance(maxs, list) and len(maxs) == 3):
+            maxs = [100, 100, 100]
+        return (
+            tuple(int(v) if v else 50 for v in neutral),
+            tuple(int(v) if v else 100 for v in maxs),
+        )
+
+    def _set_rgb_controls(self, r, g, b):
+        for key, value in (("r", r), ("g", g), ("b", b)):
+            s = self.rgb_sliders[key]
+            s.blockSignals(True)
+            s.setValue(max(s.minimum(), min(s.maximum(), int(value))))
+            s.blockSignals(False)
+            self.rgb_labels[key].setText(str(s.value()))
+
+    def _set_rgb_rows_visible(self, visible):
+        for w in self.rgb_widgets:
+            w.setVisible(visible)
+
+    # -- carga de un monitor ------------------------------------------------
+    def _configure_scalar(self, code, supported, vals, label_w, slider, val_label, visible):
+        info = vals.get(code) or {}
+        value = info.get("value")
+        widgets = (label_w, slider, val_label)
+        if code not in supported:
+            slider.setEnabled(False)
+            slider.setToolTip(f"No soportado por este monitor (VCP 0x{code:02X})")
+            val_label.setText("—")
+            for w in widgets:
+                w.setVisible(visible)
+            return
+        if not visible and not isinstance(value, int):
+            for w in widgets:
+                w.setVisible(False)
+            return
+        for w in widgets:
+            w.setVisible(True)
+        maxv = max_of(vals, code, 100)
+        slider.blockSignals(True)
+        slider.setRange(0, maxv)
+        if isinstance(value, int):
+            slider.setValue(max(0, min(maxv, value)))
+            val_label.setText(str(slider.value()))
+        else:
+            val_label.setText("—")
+        slider.setEnabled(True)
+        slider.setToolTip("")
+        slider.blockSignals(False)
+
+    def _apply_monitor(self, mon):
+        self.current_monitor = mon
+        key = mon["key"]
+        self.user_confirmed[key] = False
+        supported = set(mon.get("supported") or [])
+        vals = mon.get("values") or {}
+        caps = mon.get("caps") or {}
+        prof = self._profile(key)
+        changed = False
+        self._loading = True
+        try:
+            self._configure_scalar(
+                VCP_BRIGHTNESS, supported, vals,
+                self.brillo_lbl, self.brillo, self.brillo_val, visible=True,
+            )
+            self._configure_scalar(
+                VCP_CONTRAST, supported, vals,
+                self.contraste_lbl, self.contraste, self.contraste_val, visible=True,
+            )
+            self._configure_scalar(
+                VCP_SATURATION, supported, vals,
+                self.sat_ddc_lbl, self.sat_ddc, self.sat_ddc_val, visible=False,
+            )
+            self._configure_scalar(
+                VCP_TINT, supported, vals,
+                self.tint_ddc_lbl, self.tint_ddc, self.tint_ddc_val, visible=False,
+            )
+            any_ddc_color = any(
+                code in supported and code in vals
+                for code in (VCP_SATURATION, VCP_TINT)
+            )
+            if any_ddc_color:
+                self.monitor_note.setText(
+                    "Saturación y tinte por DDC/CI disponibles en este monitor."
+                )
+            else:
+                self.monitor_note.setText(
+                    "Saturación y tinte por hardware no disponibles en este monitor; "
+                    "usa Color · Software."
+                )
+
+            # Preset de color (VCP 0x14)
+            preset_values = []
+            if VCP_PRESET in supported:
+                preset_values = list(
+                    (caps.get(VCP_PRESET) or {}).get("values") or []
+                )
+            has_preset = bool(preset_values)
+            for w in self.preset_widgets:
+                w.setVisible(has_preset)
+            if has_preset:
+                cur_preset = (vals.get(VCP_PRESET) or {}).get("value")
+                self.preset_combo.blockSignals(True)
+                self.preset_combo.clear()
+                for code, label in preset_values:
+                    self.preset_combo.addItem(f"{label} (0x{code:02X})", code)
+                if cur_preset is not None:
+                    idx = self.preset_combo.findData(cur_preset)
+                    if idx < 0:
+                        self.preset_combo.addItem(
+                            f"Actual (0x{cur_preset:02X})", cur_preset
+                        )
+                        idx = self.preset_combo.count() - 1
+                    self.preset_combo.setCurrentIndex(idx)
+                else:
+                    self.preset_combo.setCurrentIndex(-1)
+                self.preset_combo.blockSignals(False)
+
+            # RGB / temperatura
+            has_rgb = all(code in supported for code in RGB_CODES)
+            cur_rgb = [
+                (vals.get(code) or {}).get("value") for code in RGB_CODES
+            ]
+            if has_rgb and all(isinstance(v, int) for v in cur_rgb):
+                maxs = [max_of(vals, code, 100) for code in RGB_CODES]
+                neutral = prof.get("rgb_neutral")
+                if not (isinstance(neutral, list) and len(neutral) == 3):
+                    neutral = list(cur_rgb)
+                    prof["rgb_neutral"] = neutral
+                    changed = True
+                if prof.get("rgb_max") != maxs:
+                    prof["rgb_max"] = maxs
+                    changed = True
+            else:
+                neutral, maxs = self._rgb_context()
+
+            self._set_rgb_rows_visible(has_rgb)
+            if has_rgb:
+                for i, ch in enumerate(("r", "g", "b")):
+                    s = self.rgb_sliders[ch]
+                    s.blockSignals(True)
+                    s.setRange(0, int(maxs[i]))
+                    if isinstance(cur_rgb[i], int):
+                        s.setValue(max(0, min(int(maxs[i]), cur_rgb[i])))
+                    s.blockSignals(False)
+                if all(isinstance(v, int) for v in cur_rgb):
+                    self._set_rgb_controls(*cur_rgb)
+                    kelvin = gains_to_kelvin(
+                        cur_rgb[0], cur_rgb[1], cur_rgb[2], neutral, maxs
+                    )
+                    self.temp.blockSignals(True)
+                    self.temp.setValue(max(3000, min(10000, kelvin)))
+                    self.temp.blockSignals(False)
+                    self.temp_val.setText(f"{self.temp.value()} K")
+                else:
+                    r, g, b = kelvin_to_gains(self.temp.value(), neutral, maxs)
+                    self._set_rgb_controls(r, g, b)
+                self.color_note.setText(
+                    "Temperatura y RGB se aplican por DDC/CI. La app activa el modo "
+                    "Usuario (VCP 0x14) del monitor cuando hace falta."
+                )
+            else:
+                self.color_note.setText(
+                    "Este monitor no expone las tres ganancias RGB "
+                    "(VCP 0x16/0x18/0x1A). Usa el preset de color o los ajustes "
+                    "de Color · Software."
+                )
+            self.col_box.setVisible(has_rgb or has_preset)
+        finally:
+            self._loading = False
+        if changed:
+            save_config(self.config)
+
+    def _disable_all_ddc(self):
+        for w in (
+            self.brillo,
+            self.contraste,
+            self.sat_ddc,
+            self.tint_ddc,
+            self.temp,
+            self.preset_combo,
+            *self.rgb_sliders.values(),
+        ):
+            w.setEnabled(False)
+        self.brillo_val.setText("—")
+        self.contraste_val.setText("—")
+        self.col_box.setVisible(False)
+
+    # -- escaneo / refresco ------------------------------------------------
+    def _scan_job(self):
+        scan = scan_monitors()
+        data = {
+            "monitors": scan.get("monitors", []),
+            "sharp": read_sharp(),
+            "color_tune": read_color_tune(),
+        }
+        if not scan["ok"]:
+            return {"ok": False, "error": scan["error"], "data": data}
+        n = len(scan["monitors"])
+        return {
+            "ok": True,
+            "data": data,
+            "message": f"{n} monitor{'es' if n != 1 else ''} detectado{'s' if n != 1 else ''}",
+        }
+
+    def _refresh(self):
+        self.set_status("Detectando monitores DDC/CI…", False)
+        self.ddc_worker.submit("scan", "Escaneo", self._scan_job)
+
+    def _handle_scan(self, res):
+        data = res.get("data") or {}
+        self._apply_kwin_state(data.get("sharp") or {}, data.get("color_tune") or {})
+
+        if not res.get("ok"):
+            self.monitors = []
+            self.current_monitor = None
+            self._loading = True
+            try:
+                self.monitor_combo.blockSignals(True)
+                self.monitor_combo.clear()
+                self.monitor_combo.addItem("Sin monitores DDC/CI", None)
+                self.monitor_combo.setEnabled(False)
+                self.monitor_combo.blockSignals(False)
+                self._disable_all_ddc()
+            finally:
+                self._loading = False
+            self.set_status(
+                f"DDC/CI no disponible: {res.get('error') or 'sin monitores'}", True
+            )
+            return
+
+        self.monitors = data.get("monitors") or []
+        self.monitor_combo.blockSignals(True)
+        self.monitor_combo.clear()
+        for mon in self.monitors:
+            self.monitor_combo.addItem(mon["label"], mon["key"])
+        self.monitor_combo.setEnabled(len(self.monitors) > 1)
+        last_key = self.config.get("last_monitor")
+        idx = self.monitor_combo.findData(last_key) if last_key else -1
+        if idx < 0:
+            idx = 0
+        self.monitor_combo.setCurrentIndex(idx)
+        self.monitor_combo.blockSignals(False)
+
+        mon = self.monitors[idx]
+        self._apply_monitor(mon)
+        if self.config.get("last_monitor") != mon["key"]:
+            self.config["last_monitor"] = mon["key"]
+            save_config(self.config)
+        if mon.get("values_error") and not mon.get("supported"):
+            self.set_status(
+                f"Monitor detectado, pero no se pudieron leer sus controles VCP: "
+                f"{mon['values_error']}",
+                True,
+            )
+        else:
+            self.set_status(f"Listo · {mon['model']}", False)
+
+    def _on_monitor_changed(self, _index):
+        if self._loading:
+            return
+        idx = self.monitor_combo.currentIndex()
+        if idx < 0 or idx >= len(self.monitors):
+            return
+        mon = self.monitors[idx]
+        self.config["last_monitor"] = mon["key"]
+        save_config(self.config)
+        self._apply_monitor(mon)
+        self.set_status(f"Monitor seleccionado: {mon['model']}", False)
+
+    def _on_ddc_job(self, key, res):
+        if key == "scan":
+            self._handle_scan(res)
+        elif key == "color" and res.get("ok"):
+            data = res.get("data") or {}
+            mkey = data.get("key")
+            if mkey:
+                self.user_confirmed[mkey] = True
+                save_config(self.config)
+        elif key == "preset" and res.get("ok"):
+            data = res.get("data") or {}
+            mkey = data.get("key")
+            if mkey and data.get("user"):
+                self.user_confirmed[mkey] = True
+                save_config(self.config)
+
+    # -- DDC ---------------------------------------------------------------
+    def _submit_set_vcp(self, key, code, value, label):
+        mon = self.current_monitor
+        if not mon:
+            return
+        display = mon["display"]
+
+        def job():
+            ok, err = set_vcp(display, code, value)
+            if not ok:
+                return {"ok": False, "error": err}
+            return {"ok": True, "message": f"{label}: aplicado"}
+
+        self.ddc_worker.submit(key, label, job)
+
+    def _on_brightness_changed(self, value):
+        self.brillo_val.setText(str(value))
+        if not self._loading:
+            self.brillo_timer.start()
+
+    def _on_contrast_changed(self, value):
+        self.contraste_val.setText(str(value))
+        if not self._loading:
+            self.contraste_timer.start()
+
+    def _on_sat_ddc_changed(self, value):
+        self.sat_ddc_val.setText(str(value))
+        if not self._loading:
+            self.sat_ddc_timer.start()
+
+    def _on_tint_ddc_changed(self, value):
+        self.tint_ddc_val.setText(str(value))
+        if not self._loading:
+            self.tint_ddc_timer.start()
+
+    def _send_brightness(self):
+        value = self.brillo.value()
+        self._submit_set_vcp("brightness", VCP_BRIGHTNESS, value, f"Brillo {value}")
+
+    def _send_contrast(self):
+        value = self.contraste.value()
+        self._submit_set_vcp("contrast", VCP_CONTRAST, value, f"Contraste {value}")
+
+    def _send_sat_ddc(self):
+        value = self.sat_ddc.value()
+        self._submit_set_vcp("sat_ddc", VCP_SATURATION, value, f"Saturación DDC {value}")
+
+    def _send_tint_ddc(self):
+        value = self.tint_ddc.value()
+        self._submit_set_vcp("tint_ddc", VCP_TINT, value, f"Tinte DDC {value}")
+
+    def _submit_color_ddc(self, label, r, g, b):
+        mon = self.current_monitor
+        if not mon:
+            return
+        display = mon["display"]
+        caps = mon.get("caps") or {}
+        key = mon["key"]
+        prof = self._profile(key)
+        confirmed = self.user_confirmed.get(key, False)
+        rgb = (int(r), int(g), int(b))
+
+        def job():
+            ok, err, info = apply_color_gains(
+                display, caps, prof, rgb, confirmed=confirmed
+            )
+            if not ok:
+                return {"ok": False, "error": err, "data": {"key": key}}
+            message = f"Color RGB {rgb[0]}/{rgb[1]}/{rgb[2]} aplicado"
+            if not info.get("verified"):
+                message += " (sin confirmar lectura)"
+            return {
+                "ok": True,
+                "message": message,
+                "data": {"key": key, "info": info},
+            }
+
+        self.ddc_worker.submit("color", label, job)
+
+    def _send_color_ddc(self):
+        r = self.rgb_sliders["r"].value()
+        g = self.rgb_sliders["g"].value()
+        b = self.rgb_sliders["b"].value()
+        self._submit_color_ddc(f"Color RGB {r}/{g}/{b}", r, g, b)
+
+    def _on_temp_changed(self, value):
+        self.temp_val.setText(f"{value} K")
+        neutral, maxs = self._rgb_context()
+        r, g, b = kelvin_to_gains(value, neutral, maxs)
+        self._set_rgb_controls(r, g, b)
+        if not self._loading:
+            self.color_ddc_timer.start()
+
+    def _on_rgb_changed(self, _value):
+        r = self.rgb_sliders["r"].value()
+        g = self.rgb_sliders["g"].value()
+        b = self.rgb_sliders["b"].value()
+        for key, value in (("r", r), ("g", g), ("b", b)):
+            self.rgb_labels[key].setText(str(value))
+        if not self._loading:
+            neutral, maxs = self._rgb_context()
+            kelvin = gains_to_kelvin(r, g, b, neutral, maxs)
+            self.temp.blockSignals(True)
+            self.temp.setValue(kelvin)
+            self.temp.blockSignals(False)
+            self.temp_val.setText(f"{self.temp.value()} K")
+            self.color_ddc_timer.start()
+
+    def _on_preset_changed(self, index):
+        if self._loading:
+            return
+        mon = self.current_monitor
+        if not mon or index < 0:
+            return
+        code = self.preset_combo.itemData(index)
+        if not isinstance(code, int):
+            return
+        label = self.preset_combo.itemText(index)
+        display = mon["display"]
+        caps = mon.get("caps") or {}
+        key = mon["key"]
+        prof = self._profile(key)
+        user_codes = find_user_presets(caps)
+        self.user_confirmed[key] = False
+
+        if code in user_codes:
+            def job():
+                ok, err, learned = apply_user_preset(
+                    display, caps, prof, confirmed=False
+                )
+                if not ok:
+                    return {"ok": False, "error": err, "data": {"key": key}}
+                return {
+                    "ok": True,
+                    "message": f"Preset Usuario activado (0x{code:02X})",
+                    "data": {"key": key, "user": True, "learned": learned},
+                }
+
+            self.ddc_worker.submit("preset", "Preset color", job)
+        else:
+            def job():
+                ok, err = set_vcp(display, VCP_PRESET, code, hex_value=True)
+                if not ok:
+                    return {"ok": False, "error": err, "data": {"key": key}}
+                return {
+                    "ok": True,
+                    "message": f"Preset {label}: aplicado",
+                    "data": {"key": key},
+                }
+
+            self.ddc_worker.submit("preset", "Preset color", job)
+
+    # -- color software KWin ------------------------------------------------
+    def _on_saturation_changed(self, value):
+        self.saturation_val.setText(f"{value} %")
+        if not self._loading:
+            self.color_kwin_timer.start()
+
+    def _on_hue_changed(self, value):
+        self.hue_val.setText(f"{value}°")
+        if not self._loading:
+            self.color_kwin_timer.start()
+
+    def _reset_software_color(self):
+        self.saturation.setValue(100)
+        self.hue.setValue(0)
+
+    def _send_color_kwin(self):
+        sat = self.saturation.value() / 100.0
+        hue = float(self.hue.value())
+        if self.saturation.value() == 100 and self.hue.value() == 0:
+            label = "Color software neutro"
+        else:
+            label = f"Color software {self.saturation.value()} % / {self.hue.value()}°"
+        self.kwin_worker.submit(
+            "color_tune",
+            label,
+            lambda s=sat, h=hue: apply_color_tune(s, h),
+        )
+
+    # -- nitidez KWin -------------------------------------------------------
+    def _on_sharp_changed(self, value):
+        self.sharp_val.setText(f"{value} %")
+        if not self._loading:
+            self.sharp_timer.start()
+
+    def _on_radius_changed(self, value):
+        self.radius_val.setText(f"{value / 10.0:.1f}")
+        if not self._loading:
+            self.sharp_timer.start()
+
+    def _on_algorithm_changed(self, _index):
+        if not self._loading:
+            self.sharp_timer.stop()
+            self._send_sharp()
+
+    def _send_sharp(self):
+        strength = self.sharp.value() / 100.0
+        radius = self.radius.value() / 10.0
+        algorithm = self.algorithm.currentIndex()
+        label = "Nitidez desactivada" if self.sharp.value() == 0 else f"Nitidez {self.sharp.value()} %"
+        self.kwin_worker.submit(
+            "sharp",
+            label,
+            lambda a=algorithm, s=strength, r=radius: apply_sharp(a, s, r),
+        )
+
+    # -- estado KWin --------------------------------------------------------
+    def _apply_kwin_state(self, sharp, color):
+        sharp = sharp or {}
+        color = color or {}
+        sharp_supported = bool(sharp.get("supported", False))
+        color_supported = bool(color.get("supported", False))
+
+        for w in self.soft_controls:
+            w.setEnabled(color_supported)
+        for w in self.sharp_controls:
+            w.setEnabled(sharp_supported)
+        if color_supported:
+            self.soft_note.setText(
+                "Saturación y tono se aplican a todo el escritorio mediante el efecto KWin."
+            )
+        else:
+            self.soft_note.setText(
+                "Efecto KWin kwin4_effect_color_tune no instalado. "
+                "Ejecuta scripts/install.sh para compilarlo e instalarlo."
+            )
+        if sharp_supported:
+            self.sharp_note.setText(
+                "Se aplica a todas las ventanas. 0 % desactiva el efecto; "
+                "el radio solo afecta a Unsharp Mask."
+            )
+        else:
+            self.sharp_note.setText(
+                "Efecto KWin kwin4_effect_sharpener no instalado. "
+                "Ejecuta scripts/install.sh para compilarlo e instalarlo."
+            )
+
+        was_loading = self._loading
+        self._loading = True
+        try:
+            alg = max(0, min(2, int(sharp.get("algorithm", 0))))
+            self.algorithm.setCurrentIndex(alg)
+            strength = max(0.0, min(1.5, float(sharp.get("strength", 0.5))))
+            self.sharp.setValue(int(round(strength * 100)))
+            self.sharp_val.setText(f"{self.sharp.value()} %")
+            rad = max(0.5, min(5.0, float(sharp.get("radius", 1.0))))
+            self.radius.setValue(int(round(rad * 10)))
+            self.radius_val.setText(f"{rad:.1f}")
+
+            sat = max(0.0, min(2.0, float(color.get("saturation", 1.0))))
+            hue = max(-180.0, min(180.0, float(color.get("hue", 0.0))))
+            hue_i = int(round(hue))
+            self.saturation.blockSignals(True)
+            self.saturation.setValue(int(round(sat * 100)))
+            self.saturation.blockSignals(False)
+            self.saturation_val.setText(f"{self.saturation.value()} %")
+            self.hue.blockSignals(True)
+            self.hue.setValue(hue_i)
+            self.hue.blockSignals(False)
+            self.hue_val.setText(f"{hue_i}°")
+        finally:
+            self._loading = was_loading
+
+        # Sincroniza efectos cargados con la configuración guardada
+        loaded = bool(sharp.get("loaded", False))
+        strength = float(sharp.get("strength", 0.5))
+        if sharp_supported and (strength > 0.001) != loaded:
+            self._send_sharp()
+
+        color_loaded = bool(color.get("loaded", False))
+        sat_v = float(color.get("saturation", 1.0))
+        hue_v = float(color.get("hue", 0.0))
+        color_active = not (abs(sat_v - 1.0) < 0.001 and abs(hue_v) < 0.05)
+        if color_supported and color_active != color_loaded:
+            self._send_color_kwin()
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    app.setApplicationName("control-pantalla")
+    app.setApplicationDisplayName("Control de Pantalla")
+    app.setDesktopFileName("control-pantalla")
+    load_fonts()
+    icon_path = find_icon()
+    if icon_path:
+        app.setWindowIcon(QIcon(str(icon_path)))
+    win = MainWindow()
+    win.show()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

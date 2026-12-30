@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Name": "Color Tune",
+        "Description": "Ajustes de saturación y tono para todas las ventanas",
+        "Authors": [
+            {
+                "Name": "Control de Pantalla"
+            }
+        ],
+        "Category": "Appearance",
+        "License": "GPL-3.0-or-later",
+        "EnabledByDefault": false
+    },
+    "X-KDE-Ordering": 76
+}

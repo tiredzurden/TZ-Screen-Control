@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.1] — 2026-12-30
+
+### Corregido
+
+- **Actualizaciones**: la comprobación ya apunta al repositorio correcto `tiredzurden/TZ-Screen-Control` en lugar del nombre antiguo `control-de-pantalla`; así el botón puede encontrar las releases.
+
 ## [1.2.0] — 2026-12-30
 
 ### Añadido

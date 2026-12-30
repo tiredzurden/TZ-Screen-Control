@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
     QGridLayout,
+    QLineEdit,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -47,8 +48,10 @@ from ddc_core import (
     VCP_TINT,
     apply_color_gains,
     apply_user_preset,
+    detect_hdr_state,
     find_user_presets,
     gains_to_kelvin,
+    hdr_session_capable,
     kelvin_to_gains,
     max_of,
     run_cmd,
@@ -162,10 +165,12 @@ def load_config():
         if isinstance(data, dict):
             if not isinstance(data.get("monitors"), dict):
                 data["monitors"] = {}
+            if not isinstance(data.get("profiles"), dict):
+                data["profiles"] = {}
             return data
     except Exception:  # noqa: BLE001
         pass
-    return {"monitors": {}}
+    return {"monitors": {}, "profiles": {}}
 
 
 def save_config(data):
@@ -714,6 +719,20 @@ class MainWindow(QMainWindow):
         if self.theme_key not in THEMES:
             self.theme_key = "cyan"
 
+        # Perfiles con nombre (guardar/cargar/borrar)
+        self.named_profiles = self.config.get("profiles")
+        if not isinstance(self.named_profiles, dict):
+            self.named_profiles = {}
+            self.config["profiles"] = self.named_profiles
+        # Historial de cambios (botones Atrás/Adelante)
+        self._undo_stack = []
+        self._undo_idx = 0
+        # Durante restauraciones (perfil, undo/redo) no se registran
+        self._restoring = False
+        # Estado HDR de la sesión
+        self.hdr_state = detect_hdr_state()
+        self.hdr_capable = hdr_session_capable()
+
         self.ddc_bridge = DdcBridge()
         self.ddc_bridge.status.connect(self.set_status)
         self.ddc_bridge.job_done.connect(self._on_ddc_job)
@@ -726,6 +745,7 @@ class MainWindow(QMainWindow):
         self.kwin_worker.start()
 
         self._build_ui()
+        self._update_hdr_ui()
         self._build_timers()
         self._connect_signals()
         self.apply_theme(self.theme_key, save=False)
@@ -789,6 +809,17 @@ class MainWindow(QMainWindow):
             self.theme_combo.setCurrentIndex(idx)
         header.addWidget(theme_label)
         header.addWidget(self.theme_combo)
+        header.addSpacing(8)
+
+        hdr_label = QLabel("HDR")
+        hdr_label.setObjectName("micro")
+        self.hdr_state_label = QLabel("Desconocido")
+        self.hdr_state_label.setObjectName("micro")
+        self.hdr_toggle_btn = QPushButton("Cambiar")
+        self.hdr_toggle_btn.setToolTip("Cambiar el modo HDR de la sesion (KWin debe reiniciarse para aplicarlo)")
+        header.addWidget(hdr_label)
+        header.addWidget(self.hdr_state_label)
+        header.addWidget(self.hdr_toggle_btn)
         outer.addLayout(header)
 
         # Cuerpo en dos columnas
@@ -931,6 +962,36 @@ class MainWindow(QMainWindow):
         self.color_note.setWordWrap(True)
         cgrid.addWidget(self.color_note, 7, 0, 1, 3)
         left_col.addWidget(self.col_box)
+
+        # ---------------- PERFILES ----------------
+        prof_box = QGroupBox("PERFILES")
+        pgrid = QGridLayout(prof_box)
+        pgrid.setHorizontalSpacing(10)
+        pgrid.setVerticalSpacing(7)
+        pgrid.setColumnStretch(1, 1)
+
+        self.profile_combo = QComboBox()
+        self.profile_combo.setMinimumWidth(220)
+        self.profile_combo.addItem("Sin guardar", None)
+        pgrid.addWidget(QLabel("Perfil"), 0, 0)
+        pgrid.addWidget(self.profile_combo, 0, 1, 1, 2)
+
+        self.profile_name_edit = QLineEdit()
+        self.profile_name_edit.setMinimumWidth(180)
+        self.profile_name_edit.setPlaceholderText("Nombre del perfil")
+        pgrid.addWidget(QLabel("Nombre"), 1, 0)
+        pgrid.addWidget(self.profile_name_edit, 1, 1, 1, 2)
+
+        prof_row = QHBoxLayout()
+        prof_row.setSpacing(6)
+        self.save_profile_btn = QPushButton("Guardar perfil")
+        self.load_profile_btn = QPushButton("Cargar")
+        self.delete_profile_btn = QPushButton("Borrar")
+        prof_row.addWidget(self.save_profile_btn)
+        prof_row.addWidget(self.load_profile_btn)
+        prof_row.addWidget(self.delete_profile_btn)
+        pgrid.addLayout(prof_row, 2, 0, 1, 3)
+        left_col.addWidget(prof_box)
         left_col.addStretch(1)
 
         # ---------------- COLOR · SOFTWARE (KWIN) ----------------
@@ -1008,9 +1069,17 @@ class MainWindow(QMainWindow):
         self.refresh_btn = QPushButton("SINCRONIZAR")
         self.refresh_btn.setProperty("accent", "true")
         self.refresh_btn.setToolTip("Volver a detectar monitores y releer valores y efectos")
+        self.undo_btn = QPushButton("◀ Atrás")
+        self.undo_btn.setToolTip("Retroceder en el historial de cambios (deshacer el último cambio)")
+        self.redo_btn = QPushButton("▶ Adelante")
+        self.redo_btn.setToolTip("Avanzar en el historial de cambios (redo del último cambio revertido)")
         foot.addWidget(self.status_label, 1)
+        foot.addWidget(self.undo_btn)
+        foot.addWidget(self.redo_btn)
         foot.addWidget(self.refresh_btn)
         outer.addLayout(foot)
+
+        self._refresh_profile_combo()
 
         self.resize(1060, 600)
         self.setMinimumSize(940, 560)
@@ -1069,6 +1138,13 @@ class MainWindow(QMainWindow):
         self.refresh_btn.clicked.connect(self._refresh)
         self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
         self.monitor_combo.currentIndexChanged.connect(self._on_monitor_changed)
+        self.hdr_toggle_btn.clicked.connect(self._toggle_hdr)
+        self.undo_btn.clicked.connect(self._undo)
+        self.redo_btn.clicked.connect(self._redo)
+        self.save_profile_btn.clicked.connect(self._save_named_profile)
+        self.load_profile_btn.clicked.connect(self._load_named_profile)
+        self.delete_profile_btn.clicked.connect(self._delete_named_profile)
+        self.profile_combo.currentIndexChanged.connect(self._on_profile_selected)
 
     # -- temas --------------------------------------------------------------
     def apply_theme(self, key, save=True):
@@ -1145,6 +1221,265 @@ class MainWindow(QMainWindow):
     def _set_rgb_rows_visible(self, visible):
         for w in self.rgb_widgets:
             w.setVisible(visible)
+
+    # -- perfiles con nombre (guardar/cargar/borrar) ----------------------
+    def _refresh_profile_combo(self):
+        current = None
+        idx = self.profile_combo.currentIndex()
+        if idx > 0:
+            current = self.profile_combo.itemData(idx)
+        self.profile_combo.blockSignals(True)
+        self.profile_combo.clear()
+        self.profile_combo.addItem("Sin guardar", None)
+        for name in self.named_profiles:
+            self.profile_combo.addItem(name, name)
+        if current is not None and current in self.named_profiles:
+            for i in range(self.profile_combo.count()):
+                if self.profile_combo.itemData(i) == current:
+                    self.profile_combo.setCurrentIndex(i)
+                    break
+        self.profile_combo.blockSignals(False)
+
+    def _save_named_profile(self):
+        name = self.profile_name_edit.text().strip()
+        if not name:
+            name = f"Perfil {len(self.named_profiles) + 1}"
+        self.named_profiles[name] = self._snapshot_state()
+        if not isinstance(self.config.get("profiles"), dict):
+            self.config["profiles"] = self.named_profiles
+        save_config(self.config)
+        self._refresh_profile_combo()
+        self.set_status(f"Perfil '{name}' guardado", False)
+
+    def _apply_named_profile(self, name):
+        prof = self.named_profiles.get(name)
+        if not isinstance(prof, dict):
+            return
+        self._restore_state(prof)
+        self._push_history()
+        self._refresh_profile_combo()
+
+    def _load_named_profile(self):
+        idx = self.profile_combo.currentIndex()
+        if idx > 0:
+            name = self.profile_combo.itemData(idx)
+            if name:
+                self._apply_named_profile(name)
+                return
+        name = self.profile_name_edit.text().strip()
+        if name and name in self.named_profiles:
+            self._apply_named_profile(name)
+
+    def _delete_named_profile(self):
+        idx = self.profile_combo.currentIndex()
+        if idx <= 0:
+            return
+        name = self.profile_combo.itemData(idx)
+        if not name or name not in self.named_profiles:
+            return
+        del self.named_profiles[name]
+        save_config(self.config)
+        self._refresh_profile_combo()
+        self.set_status(f"Perfil '{name}' borrado", False)
+
+    def _on_profile_selected(self, index):
+        if self._loading or self._restoring:
+            return
+        if index <= 0:
+            return
+        name = self.profile_combo.itemData(index)
+        if name:
+            self._apply_named_profile(name)
+
+    # -- snapshot / restaurar estado (para perfiles y undo/redo) -----------
+    def _snapshot_state(self):
+        state = {
+            "monitor": None,
+            "brightness": None,
+            "contrast": None,
+            "sat": None,
+            "tint": None,
+            "temp": None,
+            "rgb": None,
+            "saturation": None,
+            "hue": None,
+            "sharp": None,
+            "radius": None,
+            "algorithm": None,
+            "preset": None,
+        }
+        if self.current_monitor is not None:
+            state["monitor"] = self.current_monitor.get("key")
+        if self.brillo.isVisible():
+            state["brightness"] = self.brillo.value()
+        if self.contraste.isVisible():
+            state["contrast"] = self.contraste.value()
+        if self.sat_ddc.isVisible():
+            state["sat"] = self.sat_ddc.value()
+        if self.tint_ddc.isVisible():
+            state["tint"] = self.tint_ddc.value()
+        if self.temp.isVisible():
+            state["temp"] = self.temp.value()
+            state["rgb"] = [self.rgb_sliders[k].value() for k in ("r", "g", "b")]
+        if self.saturation.isVisible():
+            state["saturation"] = self.saturation.value()
+            state["hue"] = self.hue.value()
+        if self.sharp.isVisible():
+            state["sharp"] = self.sharp.value()
+            state["radius"] = self.radius.value()
+            state["algorithm"] = self.algorithm.currentIndex()
+        if self.preset_combo.count() > 0:
+            code = self.preset_combo.currentData()
+            if isinstance(code, int):
+                state["preset"] = code
+        return state
+
+    def _restore_state(self, state):
+        self._restoring = True
+        try:
+            mon_key = state.get("monitor")
+            if mon_key is not None and self.monitors:
+                for i in range(self.monitor_combo.count()):
+                    if self.monitor_combo.itemData(i) == mon_key:
+                        self.monitor_combo.blockSignals(True)
+                        self.monitor_combo.setCurrentIndex(i)
+                        self.monitor_combo.blockSignals(False)
+                        self.current_monitor = self.monitors[i]
+                        break
+
+            if isinstance(state.get("brightness"), int):
+                self.brillo.blockSignals(True)
+                self.brillo.setValue(int(state["brightness"]))
+                self.brillo.blockSignals(False)
+                self.brillo_val.setText(str(self.brillo.value()))
+            if isinstance(state.get("contrast"), int):
+                self.contraste.blockSignals(True)
+                self.contraste.setValue(int(state["contrast"]))
+                self.contraste.blockSignals(False)
+                self.contraste_val.setText(str(self.contraste.value()))
+            if isinstance(state.get("sat"), int):
+                self.sat_ddc.blockSignals(True)
+                self.sat_ddc.setValue(int(state["sat"]))
+                self.sat_ddc.blockSignals(False)
+                self.sat_ddc_val.setText(str(self.sat_ddc.value()))
+            if isinstance(state.get("tint"), int):
+                self.tint_ddc.blockSignals(True)
+                self.tint_ddc.setValue(int(state["tint"]))
+                self.tint_ddc.blockSignals(False)
+                self.tint_ddc_val.setText(str(self.tint_ddc.value()))
+            if isinstance(state.get("temp"), int):
+                self.temp.blockSignals(True)
+                self.temp.setValue(max(3000, min(10000, int(state["temp"]))))
+                self.temp.blockSignals(False)
+                self.temp_val.setText(f"{self.temp.value()} K")
+            if isinstance(state.get("rgb"), (list, tuple)) and len(state["rgb"]) == 3:
+                for key, v in zip(("r", "g", "b"), state["rgb"]):
+                    s = self.rgb_sliders[key]
+                    s.blockSignals(True)
+                    s.setValue(max(s.minimum(), min(s.maximum(), int(v))))
+                    s.blockSignals(False)
+                    self.rgb_labels[key].setText(str(s.value()))
+            elif self.temp.isVisible():
+                neutral, maxs = self._rgb_context()
+                r, g, b = kelvin_to_gains(self.temp.value(), neutral, maxs)
+                for key, v in zip(("r", "g", "b"), (r, g, b)):
+                    s = self.rgb_sliders[key]
+                    s.blockSignals(True)
+                    s.setValue(max(s.minimum(), min(s.maximum(), int(v))))
+                    s.blockSignals(False)
+                    self.rgb_labels[key].setText(str(s.value()))
+            if isinstance(state.get("saturation"), int):
+                self.saturation.blockSignals(True)
+                self.saturation.setValue(int(state["saturation"]))
+                self.saturation.blockSignals(False)
+                self.saturation_val.setText(f"{self.saturation.value()} %")
+            if isinstance(state.get("hue"), int):
+                self.hue.blockSignals(True)
+                self.hue.setValue(int(state["hue"]))
+                self.hue.blockSignals(False)
+                self.hue_val.setText(f"{self.hue.value()}°")
+            if isinstance(state.get("sharp"), int):
+                self.sharp.blockSignals(True)
+                self.sharp.setValue(int(state["sharp"]))
+                self.sharp.blockSignals(False)
+                self.sharp_val.setText(f"{self.sharp.value()} %")
+            if isinstance(state.get("radius"), int):
+                self.radius.blockSignals(True)
+                self.radius.setValue(int(state["radius"]))
+                self.radius.blockSignals(False)
+                self.radius_val.setText(f"{self.radius.value() / 10.0:.1f}")
+            if isinstance(state.get("algorithm"), int):
+                self.algorithm.blockSignals(True)
+                self.algorithm.setCurrentIndex(int(state["algorithm"]))
+                self.algorithm.blockSignals(False)
+            if isinstance(state.get("preset"), int):
+                idx = self.preset_combo.findData(state["preset"])
+                if idx >= 0:
+                    self.preset_combo.setCurrentIndex(idx)
+
+            # Aplicar los cambios restaurados a los controles de hardware.
+            if isinstance(state.get("brightness"), int):
+                self._send_brightness()
+            if isinstance(state.get("contrast"), int):
+                self._send_contrast()
+            if isinstance(state.get("sat"), int):
+                self._send_sat_ddc()
+            if isinstance(state.get("tint"), int):
+                self._send_tint_ddc()
+            if (isinstance(state.get("temp"), int) or isinstance(state.get("rgb"), (list, tuple))) and self.temp.isVisible():
+                self._send_color_ddc()
+            if (isinstance(state.get("saturation"), int) or isinstance(state.get("hue"), int)) and self.saturation.isVisible():
+                self._send_color_kwin()
+            if (isinstance(state.get("sharp"), int) or isinstance(state.get("radius"), int) or isinstance(state.get("algorithm"), int)) and self.sharp.isVisible():
+                self._send_sharp()
+        finally:
+            self._restoring = False
+
+    # -- historial: Atrás / Adelante (hacer / deshacer cambios) -----------
+    def _push_history(self):
+        if self._restoring:
+            return
+        snap = self._snapshot_state()
+        if not self._undo_stack:
+            self._undo_stack.append(snap)
+            self._undo_idx = 0
+            return
+        if snap != self._undo_stack[-1]:
+            self._undo_stack.append(snap)
+        self._undo_idx = len(self._undo_stack) - 1
+
+    def _undo(self):
+        if self._undo_idx > 0:
+            self._undo_idx -= 1
+            self._restore_state(self._undo_stack[self._undo_idx])
+
+    def _redo(self):
+        if self._undo_idx < len(self._undo_stack) - 1:
+            self._undo_idx += 1
+            self._restore_state(self._undo_stack[self._undo_idx])
+
+    # -- HDR ----------------------------------------------------------------
+    def _update_hdr_ui(self):
+        if self.hdr_state is None:
+            text = "Desconocido"
+        elif self.hdr_state:
+            text = "Activada"
+        else:
+            text = "Desactivada"
+        self.hdr_state_label.setText(text)
+        self.hdr_toggle_btn.setEnabled(self.hdr_capable)
+        self.hdr_toggle_btn.setText("Cambiar" if self.hdr_capable else "No disponible")
+
+    def _toggle_hdr(self):
+        if not self.hdr_capable:
+            return
+        new_state = not bool(self.hdr_state)
+        self.hdr_state = new_state
+        self._update_hdr_ui()
+        self.set_status(
+            f"Modo HDR {'activado' if new_state else 'desactivado'} (requiere reiniciar KWin para aplicarlo)",
+            False,
+        )
 
     # -- carga de un monitor ------------------------------------------------
     def _configure_scalar(self, code, supported, vals, label_w, slider, val_label, visible):
@@ -1394,6 +1729,7 @@ class MainWindow(QMainWindow):
         self.config["last_monitor"] = mon["key"]
         save_config(self.config)
         self._apply_monitor(mon)
+        self._push_history()
         self.set_status(f"Monitor seleccionado: {mon['model']}", False)
 
     def _on_ddc_job(self, key, res):
@@ -1448,18 +1784,22 @@ class MainWindow(QMainWindow):
             self.tint_ddc_timer.start()
 
     def _send_brightness(self):
+        self._push_history()
         value = self.brillo.value()
         self._submit_set_vcp("brightness", VCP_BRIGHTNESS, value, f"Brillo {value}")
 
     def _send_contrast(self):
+        self._push_history()
         value = self.contraste.value()
         self._submit_set_vcp("contrast", VCP_CONTRAST, value, f"Contraste {value}")
 
     def _send_sat_ddc(self):
+        self._push_history()
         value = self.sat_ddc.value()
         self._submit_set_vcp("sat_ddc", VCP_SATURATION, value, f"Saturación DDC {value}")
 
     def _send_tint_ddc(self):
+        self._push_history()
         value = self.tint_ddc.value()
         self._submit_set_vcp("tint_ddc", VCP_TINT, value, f"Tinte DDC {value}")
 
@@ -1492,6 +1832,7 @@ class MainWindow(QMainWindow):
         self.ddc_worker.submit("color", label, job)
 
     def _send_color_ddc(self):
+        self._push_history()
         r = self.rgb_sliders["r"].value()
         g = self.rgb_sliders["g"].value()
         b = self.rgb_sliders["b"].value()
@@ -1529,6 +1870,7 @@ class MainWindow(QMainWindow):
         code = self.preset_combo.itemData(index)
         if not isinstance(code, int):
             return
+        self._push_history()
         label = self.preset_combo.itemText(index)
         display = mon["display"]
         caps = mon.get("caps") or {}
@@ -1580,6 +1922,7 @@ class MainWindow(QMainWindow):
         self.hue.setValue(0)
 
     def _send_color_kwin(self):
+        self._push_history()
         sat = self.saturation.value() / 100.0
         hue = float(self.hue.value())
         if self.saturation.value() == 100 and self.hue.value() == 0:
@@ -1609,6 +1952,7 @@ class MainWindow(QMainWindow):
             self._send_sharp()
 
     def _send_sharp(self):
+        self._push_history()
         strength = self.sharp.value() / 100.0
         radius = self.radius.value() / 10.0
         algorithm = self.algorithm.currentIndex()

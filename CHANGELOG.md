@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0] — 2026-12-30
+
+### Añadido
+
+- Perfiles con nombre: la sección **PERFILES** guarda el estado actual (brillo, contraste, temperatura/RGB, saturación/tinte, color y nitidez de software) como un perfil nombrado; carga, cambia y borra perfiles desde la interfaz. Se guardan en `~/.config/control-pantalla/config.json` (clave `profiles`).
+- Botones **◀ Atrás** y **▶ Adelante** en el pie: retroceden o avanzan en el historial de cambios (deshacer/rehacer el último cambio aplicado).
+- Detección del modo HDR de la sesión (KWin/Wayland) con indicador en la cabecera y botón para alternar el modo cuando el entorno lo permite.
+- Tests de la detección de HDR en `ddc_core`.
+
 ## [1.0.0] — 2026-12-30
 
 Primera versión pública.

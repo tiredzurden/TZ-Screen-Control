@@ -1,6 +1,6 @@
-# Control de Pantalla 1.0.0 — brillo, color y nitidez para cualquier monitor DDC/CI en KDE Plasma 6
+# Control de Pantalla 1.1.0 — brillo, color y nitidez para cualquier monitor DDC/CI en KDE Plasma 6
 
-**Publicación lista para GitHub Releases / Reddit / blog.** Sustituye `TU_USUARIO` por tu usuario de GitHub y adjunta `dist/control-de-pantalla-1.0.0.tar.gz` + `dist/SHA256SUMS.txt` a la release.
+**Publicación lista para GitHub Releases / Reddit / blog.** Sustituye `TU_USUARIO` por tu usuario de GitHub y adjunta `dist/control-de-pantalla-1.1.0.tar.gz` + `dist/SHA256SUMS.txt` a la release.
 
 ---
 
@@ -12,7 +12,11 @@ Incluye una interfaz propia con 6 temas y añade dos efectos de KWin para lo que
 
 ![Control de Pantalla — Neón Cian](docs/screenshots/cyan.png)
 
-## Novedades de la 1.0.0
+## Novedades de la 1.1.0
+
+- **Perfiles con nombre**: sección **PERFILES** para guardar/cargar/borrar perfiles del estado actual (brillo, contraste, temperatura/RGB, saturación/tinte, color y nitidez de software).
+- **Atrás / Adelante** (◀/▶ en el pie): deshacer/rehacer los últimos cambios.
+- **HDR**: detección del modo HDR de la sesión (KWin/Wayland) con indicador y toggle cuando el entorno lo permite.
 
 - **DDC/CI multi-monitor**
   - Detección automática con `ddcutil detect --brief` y selector de monitor.
@@ -53,8 +57,8 @@ En Debian/Ubuntu los nombres habituales son `ddcutil`, `python3-pyqt6`, `cmake`,
 ### Instalar desde el tarball o el repositorio
 
 ```bash
-tar -xzf control-de-pantalla-1.0.0.tar.gz
-cd control-de-pantalla-1.0.0
+tar -xzf control-de-pantalla-1.1.0.tar.gz
+cd control-de-pantalla-1.1.0
 
 # App + efectos KWin (pide permisos de administrador para copiar los plugins a /usr)
 ./scripts/install.sh
@@ -99,7 +103,7 @@ ddcutil capabilities
 
 Si un control no está soportado por tu monitor, aparece desactivado u oculto con una nota indicando el código VCP que falta.
 
-## Notas de la build 1.0.0
+## Notas de la build 1.1.0
 
 - **Compilación de efectos**: `kwin4_effect_sharpener` y `kwin4_effect_color_tune` se compilan contra las cabeceras de tu KWin/KF6/Qt y se instalan en `/usr`. No se envían binarios genéricos porque la ABI de KWin cambia entre versiones de Plasma; tras una actualización grande de KDE conviene ejecutar `./scripts/install.sh --effects-only`.
 - **Origen del sharpener**: adaptación de [`gnuts/kwin-effects-sharpener`](https://github.com/gnuts/kwin-effects-sharpener) v0.4.1 (GPL-3.0-or-later, © 2026 Matthias Nüßle). Cambios: lista `WindowClasses` vacía = todas las ventanas (antes = ninguna) y eliminado `Id` del `metadata.json` para KWin 6.8.
@@ -125,7 +129,7 @@ Si un control no está soportado por tu monitor, aparece desactivado u oculto co
 
 ## Descarga y verificación
 
-- `control-de-pantalla-1.0.0.tar.gz` — código fuente + assets + scripts.
+- `control-de-pantalla-1.1.0.tar.gz` — código fuente + assets + scripts.
 - `SHA256SUMS.txt` — suma SHA-256 del tarball.
 
 ```bash
@@ -142,4 +146,4 @@ sha256sum -c SHA256SUMS.txt
 
 ### Versión corta para redes
 
-> **Control de Pantalla 1.0.0** — alternativa a ddcui/vdu_controls para KDE Plasma 6. Brillo, contraste, presets, temperatura RGB y RGB manual por DDC/CI para **cualquier monitor**, más saturación/tono y nitidez (Unsharp Mask, AMD CAS, convolución) en todo el escritorio con efectos de KWin. Interfaz futurista con 6 temas, auto-detección de monitores y aprendizaje automático del modo Usuario. GPL-3.0. Descarga, instrucciones y notas de build: [enlace a la release]
+> **Control de Pantalla 1.1.0** — alternativa a ddcui/vdu_controls para KDE Plasma 6. Brillo, contraste, presets, temperatura RGB y RGB manual por DDC/CI para **cualquier monitor**, más saturación/tono y nitidez (Unsharp Mask, AMD CAS, convolución) en todo el escritorio con efectos de KWin. Interfaz futurista con 6 temas, auto-detección de monitores y aprendizaje automático del modo Usuario. GPL-3.0. Descarga, instrucciones y notas de build: [enlace a la release]

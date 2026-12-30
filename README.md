@@ -27,6 +27,9 @@ Sustituye a herramientas como `ddcui` o `vdu_controls` con una interfaz propia, 
   - Efecto `kwin4_effect_sharpener` (adaptado del proyecto GPL `gnuts/kwin-effects-sharpener`), configurable también desde *Configuración del sistema → Gestión de ventanas → Efectos de escritorio → Sharpen*.
 - **Interfaz futurista** con 6 temas (Neón Cian, Synthwave, Matrix, Ámbar Solar, Aurora, Crimson) y fuentes Orbitron/Rajdhani incluidas.
 - **Sin dependencias de Python fuera de PyQt6**: todo el acceso a DDC/CI se hace llamando a `ddcutil`.
+- **Perfiles con nombre**: la sección **PERFILES** guarda el estado actual (brillo, contraste, temperatura/RGB, saturación/tinte, color y nitidez de software) como un perfil nombrado; carga, cambia y borra perfiles. Se guardan en `~/.config/control-pantalla/config.json`.
+- **Atrás / Adelante** (en el pie): retrocede o avanza en el historial de cambios, es decir, deshace o redobla el último cambio aplicado.
+- **HDR**: la app detecta el modo HDR de la sesión (KWin/Wayland) y muestra su estado en la cabecera. Si el entorno lo permite (por ejemplo, el compositor arrancó con `--enable-hdr` o la sesión expone un gestor de color Wayland), aparece el botón *Cambiar* para alternar el modo; en ese caso hay que reiniciar KWin para que el cambio surta efecto.
 
 ## Capturas
 
@@ -164,6 +167,26 @@ ddcutil capabilities
   - A 0 % el efecto se descarga por completo; a partir de 1 % se carga y se aplica a todas las ventanas (excepto escritorio y docks).
   - También se puede configurar desde *Configuración del sistema → Gestión de ventanas → Efectos de escritorio → Sharpen*.
 
+### Perfiles con nombre
+
+En la columna izquierda hay un grupo **PERFILES**:
+
+- **Nombre** + **Guardar perfil**: guarda el estado actual de todos los ajustes (solo los visibles para el monitor seleccionado) como un perfil con ese nombre.
+- El combo **Perfil** lista los perfiles guardados; seleccionar uno lo carga.
+- **Cargar** aplica el perfil seleccionado; **Borrar** elimina el perfil seleccionado.
+
+Los perfiles se guardan en `~/.config/control-pantalla/config.json` (clave `profiles`).
+
+### Atrás / Adelante
+
+Los botones **◀ Atrás** y **▶ Adelante** recorren el historial de cambios: *Atrás* revierte el último cambio aplicado y *Adelante* lo vuelve a aplicar. Los cambios se registran al aplicar cada ajuste (los sliders tienen debounce, así que cada ajuste final genera un paso).
+
+### Notas sobre el modo HDR
+
+- La app muestra si la sesión está en modo HDR o no (o si no puede detectarlo).
+- El modo HDR de KWin Wayland se activa al arrancar el compositor (`kwin_wayland --enable-hdr`); la app solo lo detecta y ofrece alternar el estado cuando el entorno lo permite. Al cambiar el modo hay que reiniciar KWin.
+- Los efectos KWin (Color · Software y Nitidez) siguen aplicándose con normalidad en modo HDR.
+
 ### Notas sobre la temperatura de color
 
 - El valor neutro de referencia (6500 K) se toma de las ganancias RGB que el monitor tenga en la primera lectura; por eso se guarda por monitor en `config.json` (`rgb_neutral`) junto con el máximo (`rgb_max`). Así funciona igual en monitores con RGB 0–100, 0–255 o con neutro 50/100.
@@ -195,6 +218,23 @@ ddcutil capabilities
 | `Color · Software` o `Nitidez` desactivados | Efectos KWin no instalados | Ejecuta `./scripts/install.sh --effects-only` (requiere dependencias de compilación). |
 | La app no arranca y menciona `PyQt6` | Falta PyQt6 o el venv | Instala `python-pyqt6` o vuelve a ejecutar `./scripts/install.sh`. |
 | Un monitor nuevo no aparece | Está apagado, en suspensión o sin enlace DDC/CI | Enciéndelo, conecta el cable y pulsa *SINCRONIZAR*. |
+
+## Publicación en GitHub
+
+El proyecto está pensado para publicarse en GitHub (repositorio con el código, la release con el tarball y su suma SHA-256). Pasos:
+
+```sh
+git remote add origin https://github.com/TU_USUARIO/control-de-pantalla.git
+git push -u origin main
+```
+
+Para generar el tarball de release (incluido en la release):
+
+```bash
+./scripts/make-release.sh
+```
+
+Esto crea `dist/control-de-pantalla-<versión>.tar.gz` y `dist/SHA256SUMS.txt`.
 
 ## Estructura del proyecto
 

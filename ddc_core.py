@@ -532,3 +532,55 @@ def scan_monitors():
         mon["supported"] = supported
         monitors.append(mon)
     return {"ok": True, "error": "", "monitors": monitors}
+
+
+# ---------------------------------------------------------------------------
+# Detección de modo HDR (KWin / Wayland)
+# ---------------------------------------------------------------------------
+
+def _hdr_from_proc():
+    """Busca --enable-hdr/--disable-hdr en el cmdline de los procesos."""
+    try:
+        out = subprocess.run(
+            ["ps", "-eo", "args"], capture_output=True, text=True, timeout=5
+        ).stdout
+    except Exception:  # noqa: BLE001
+        return None
+    if "--enable-hdr" in out:
+        return True
+    if "--disable-hdr" in out:
+        return False
+    return None
+
+
+def _hdr_capable():
+    """True si la sesión Wayland expone un gestor de color (HDR posible)."""
+    rc, out, _err = run_cmd(
+        [
+            "gdbus",
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.DBus",
+            "--object-path",
+            "/org/freedesktop/DBus",
+            "--method",
+            "org.freedesktop.DBus.ListNames",
+        ],
+        timeout=5,
+    )
+    if rc != 0:
+        return False
+    return "org.wl.ColorManager" in out
+
+
+def detect_hdr_state():
+    """Devuelve True (HDR activo), False (SDR) o None (desconocido)."""
+    return _hdr_from_proc()
+
+
+def hdr_session_capable():
+    """True si el entorno podría soportar modo HDR."""
+    if _hdr_from_proc() is not None:
+        return True
+    return _hdr_capable()

@@ -1,6 +1,7 @@
 """Tests unitarios de los parsers y la lógica de color de ddc_core."""
 
 import unittest
+from unittest import mock
 
 import ddc_core as core
 
@@ -147,6 +148,34 @@ class ColorTemperatureTests(unittest.TestCase):
     def test_clamping(self):
         self.assertEqual(core.kelvin_to_gains(1000), core.kelvin_to_gains(3000))
         self.assertEqual(core.kelvin_to_gains(20000), core.kelvin_to_gains(10000))
+
+
+class HDRDetectionTests(unittest.TestCase):
+    def test_detect_hdr_state_true(self):
+        with mock.patch.object(core, "_hdr_from_proc", return_value=True):
+            self.assertTrue(core.detect_hdr_state())
+
+    def test_detect_hdr_state_false(self):
+        with mock.patch.object(core, "_hdr_from_proc", return_value=False):
+            self.assertFalse(core.detect_hdr_state())
+
+    def test_detect_hdr_state_none(self):
+        with mock.patch.object(core, "_hdr_from_proc", return_value=None):
+            self.assertIsNone(core.detect_hdr_state())
+
+    def test_hdr_session_capable_from_proc(self):
+        with mock.patch.object(core, "_hdr_from_proc", return_value=True):
+            self.assertTrue(core.hdr_session_capable())
+
+    def test_hdr_session_capable_from_bus(self):
+        with mock.patch.object(core, "_hdr_from_proc", return_value=None):
+            with mock.patch.object(core, "_hdr_capable", return_value=True):
+                self.assertTrue(core.hdr_session_capable())
+
+    def test_hdr_session_capable_false(self):
+        with mock.patch.object(core, "_hdr_from_proc", return_value=None):
+            with mock.patch.object(core, "_hdr_capable", return_value=False):
+                self.assertFalse(core.hdr_session_capable())
 
 
 if __name__ == "__main__":

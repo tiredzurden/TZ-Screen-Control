@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala Control de Pantalla en ~/.local y (opcionalmente) los efectos KWin en /usr.
+# Instala TZ Screen-Control en ~/.local y (opcionalmente) los efectos KWin en /usr.
 # Uso:
 #   scripts/install.sh                # app + intenta compilar e instalar efectos KWin
 #   scripts/install.sh --no-effects   # solo la app (funciona sin los efectos)
@@ -75,7 +75,7 @@ Instala PyQt6 con tu gestor de paquetes:
   Arch:        sudo pacman -S python-pyqt6
   Debian/Ubuntu: sudo apt install python3-pyqt6
   Fedora:      sudo dnf install python3-pyqt6
-y vuelve a ejecutar este script.
+Vuelve a ejecutar este script.
 EOF
         return 1
     fi
@@ -87,9 +87,10 @@ EOF
 }
 
 install_app() {
-    echo "==> Instalando Control de Pantalla en $APP_DIR"
+    echo "==> Instalando TZ Screen-Control en $APP_DIR"
     install -d "$APP_DIR/fonts" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
     install -m 755 "$ROOT/control_pantalla.py" "$APP_DIR/control_pantalla.py"
+    install -m 644 "$ROOT/i18n.py" "$APP_DIR/i18n.py"
     install -m 644 "$ROOT/ddc_core.py" "$APP_DIR/ddc_core.py"
     install -m 644 "$ROOT/assets/fonts/"*.ttf "$APP_DIR/fonts/"
     install -m 644 "$ROOT/assets/icons/control-pantalla.svg" "$APP_DIR/control-pantalla.svg"
@@ -113,9 +114,9 @@ SH
     cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Control de Pantalla
-Name[es]=Control de Pantalla
-Name[en]=Display Control
+Name=TZ Screen-Control
+Name[es]=TZ Screen-Control
+Name[en]=TZ Screen-Control
 Comment=Brillo, contraste, color, temperatura y nitidez para monitores DDC/CI
 Exec="$WRAPPER"
 Icon=$ICON_PATH
@@ -184,7 +185,7 @@ cat <<EOF
 
 Instalación completada.
   App:      $WRAPPER
-  Menú:     "Control de Pantalla" (categoría Configuración)
+  Menú:     "TZ Screen-Control" (categoría Configuración)
   Config:   ${XDG_CONFIG_HOME:-$HOME/.config}/control-pantalla/config.json
   Efectos:  $EFFECTS_STATE
 

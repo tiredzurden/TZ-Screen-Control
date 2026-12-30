@@ -1,10 +1,14 @@
-# Control de Pantalla
+# TZ Screen-Control
+
+<p align="center">
+  <img src="assets/icons/control-pantalla-256.png" alt="Icono de TZ Screen-Control" width="96">
+</p>
 
 Aplicación de escritorio para **KDE Plasma 6 (Wayland/X11)** que controla cualquier monitor compatible con **DDC/CI** y añade ajustes de imagen por software mediante efectos de KWin.
 
-Sustituye a herramientas como `ddcui` o `vdu_controls` con una interfaz propia, tematizable y en español.
+Sustituye a herramientas como `ddcui` o `vdu_controls` con una interfaz propia, tematizable y traducible a siete idiomas (español, inglés, alemán, portugués, francés, italiano y ruso).
 
-![Control de Pantalla](docs/screenshots/cyan.png)
+![TZ Screen-Control](docs/screenshots/cyan.png)
 
 ## Características
 
@@ -25,11 +29,27 @@ Sustituye a herramientas como `ddcui` o `vdu_controls` con una interfaz propia, 
 - **Nitidez en todo el escritorio (KWin)**:
   - 0–150 % de intensidad, radio 0.5–5.0, tres algoritmos: **Unsharp Mask**, **AMD CAS** y **Convolución 3×3**.
   - Efecto `kwin4_effect_sharpener` (adaptado del proyecto GPL `gnuts/kwin-effects-sharpener`), configurable también desde *Configuración del sistema → Gestión de ventanas → Efectos de escritorio → Sharpen*.
-- **Interfaz futurista** con 6 temas (Neón Cian, Synthwave, Matrix, Ámbar Solar, Aurora, Crimson) y fuentes Orbitron/Rajdhani incluidas.
+- **Estilos tipográficos**: 6 estilos con fuentes y espaciado distintos, independientes de los 12 temas de color.
+- **Modo recogido**: panel compacto y desplazable para ajustar sin cubrir la pantalla.
+- **Interfaz futurista** con 12 temas (Neón Cian, Synthwave, Matrix, Ámbar Solar, Aurora, Crimson, Océano, Bosque, Lavanda, Cobre, Grafito y Blanco) y fuentes Orbitron/Rajdhani incluidas.
 - **Sin dependencias de Python fuera de PyQt6**: todo el acceso a DDC/CI se hace llamando a `ddcutil`.
 - **Perfiles con nombre**: la sección **PERFILES** guarda el estado actual (brillo, contraste, temperatura/RGB, saturación/tinte, color y nitidez de software) como un perfil nombrado; carga, cambia y borra perfiles. Se guardan en `~/.config/control-pantalla/config.json`.
 - **Atrás / Adelante** (en el pie): retrocede o avanza en el historial de cambios, es decir, deshace o redobla el último cambio aplicado.
 - **HDR**: la app detecta el modo HDR de la sesión (KWin/Wayland) y muestra su estado en la cabecera. Si el entorno lo permite (por ejemplo, el compositor arrancó con `--enable-hdr` o la sesión expone un gestor de color Wayland), aparece el botón *Cambiar* para alternar el modo; en ese caso hay que reiniciar KWin para que el cambio surta efecto.
+
+## Idiomas
+
+La interfaz está traducida a **español**, **inglés**, **alemán**, **portugués**, **francés**, **italiano** y **ruso**. Se cambia desde el desplegable **IDIOMA** de la cabecera y la elección se guarda en `~/.config/control-pantalla/config.json`; el cambio se aplica al instante sin reiniciar la app.
+
+### Estilos tipográficos
+
+El desplegable **ESTILO** cambia la tipografía sin tocar los colores: **Neón** (Rajdhani + Orbitron), **Orbitron**, **Rajdhani**, **Terminal** (monoespaciada), **Compacto** y **Clásico** (DejaVu Sans). Cambia fuente, tamaños y espaciado, se guarda en `config.json` (`"style"`) y se aplica al instante. Los colores siguen gobernados por **TEMA**.
+
+### Modo recogido
+
+El botón de la cabecera (**Recogido** / **Expandir**) reduce la ventana a un panel estrecho con desplazamiento que mantiene los controles, para ajustar sin cubrir la pantalla. Al volver a pulsarlo se restaura el tamaño y la disposición anteriores, y la elección se guarda en la configuración (`compact`), también se aplica al abrir la app.
+
+Los textos viven en `i18n.py` (bloques de idioma dentro de `STRINGS`). Para añadir un idioma: duplica un bloque, pon su código en `LANGUAGES` y añade sus traducciones con las mismas claves; el test `tests/test_i18n.py` falla si algún idioma le falta una.
 
 ## Capturas
 
@@ -94,9 +114,9 @@ El instalador:
 1. Copia la app a `~/.local/share/control-pantalla/`.
 2. Instala el lanzador `~/.local/bin/control-pantalla`, la entrada de menú y el icono.
 3. Comprueba PyQt6; si falta, crea un venv local e instala `requirements.txt`.
-4. Compila los efectos KWin en `build/effects/`, los copia a `/usr` usando `sudo`/`pkexec` y copia los shaders a `~/.local/share/kwin/shaders/`.
+4. Compila los efectos KWin en `build/effects-stage/`, los copia a `/usr` usando `sudo`/`pkexec` y copia los shaders a `~/.local/share/kwin/shaders/`.
 
-Después abre **Control de Pantalla** desde el menú de aplicaciones o ejecuta:
+Después abre **TZ Screen-Control** desde el menú de aplicaciones o ejecuta:
 
 ```bash
 control-pantalla
@@ -146,7 +166,7 @@ ddcutil capabilities
 
 ## Uso
 
-- **MONITOR** (arriba a la derecha): si hay varios monitores DDC/CI, elige el que quieres controlar. La app recuerda el último usado.
+- **MONITOR** (en la cabecera): si hay varios monitores DDC/CI, elige el que quieres controlar. La app recuerda el último usado.
 - **SINCRONIZAR**: vuelve a detectar monitores (útil tras conectar/desconectar pantallas) y relee valores, capacidades y estado de los efectos KWin.
 - **MONITOR · DDC/CI**:
   - Brillo y contraste.
@@ -221,12 +241,21 @@ Los botones **◀ Atrás** y **▶ Adelante** recorren el historial de cambios: 
 
 ## Publicación en GitHub
 
-El proyecto está pensado para publicarse en GitHub (repositorio con el código, la release con el tarball y su suma SHA-256). Pasos:
+El remoto del proyecto es `https://github.com/tiredzurden/control-de-pantalla.git`. Para publicar:
 
-```sh
-git remote add origin https://github.com/TU_USUARIO/control-de-pantalla.git
-git push -u origin main
-```
+1. Commit y push:
+   ```sh
+   git add -A
+   git commit -m "1.2.0: icono TZ, alemán, estilos y modo recogido; docs listos"
+   git push -u origin main
+   ```
+2. Etiqueta y release:
+   ```sh
+   git tag -a v1.2.0 -m "TZ Screen-Control 1.2.0"
+   git push origin v1.2.0
+   ```
+3. En GitHub: *Releases → Draft a new release*, selecciona `v1.2.0`, adjunta `dist/control-de-pantalla-1.2.0.tar.gz` y `dist/SHA256SUMS.txt`, y pega como texto `POST.md`.
+4. Comprueba que la rama por defecto es `main` y que `LICENSE` está presente.
 
 Para generar el tarball de release (incluido en la release):
 
@@ -234,17 +263,20 @@ Para generar el tarball de release (incluido en la release):
 ./scripts/make-release.sh
 ```
 
-Esto crea `dist/control-de-pantalla-<versión>.tar.gz` y `dist/SHA256SUMS.txt`.
+Esto crea `dist/control-de-pantalla-<versión>.tar.gz` y `dist/SHA256SUMS.txt` (y ejecuta la suite de tests primero). El tarball incluye el icono SVG/PNG, las fuentes y los scripts, pero excluye `build/`, `dist/` y `__pycache__/`.
 
 ## Estructura del proyecto
 
 ```text
 control-de-pantalla/
 ├── control_pantalla.py          # App PyQt6 (interfaz + DDC + KWin)
+├── i18n.py                      # Traducciones de los 7 idiomas (textos de la interfaz)
 ├── ddc_core.py                  # Lógica DDC/CI, parsers y temperatura (sin PyQt)
 ├── assets/
 │   ├── fonts/                   # Orbitron y Rajdhani (SIL OFL 1.1)
-│   └── icons/control-pantalla.svg
+│   └── icons/                   # Icono: monitor con TZ verde Matrix y slider (SVG + PNG 256/128/48)
+│       ├── control-pantalla.svg
+│       └── control-pantalla-{256,128,48}.png
 ├── kwin-effects/
 │   ├── sharpener/               # Efecto KWin (fork de gnuts/kwin-effects-sharpener)
 │   └── color-tune/              # Efecto KWin de saturación/tono
@@ -257,13 +289,19 @@ control-de-pantalla/
 │   ├── control-pantalla.desktop.in
 │   └── 60-ddcutil-i2c.rules
 ├── tests/test_ddc_core.py
+├── tests/test_i18n.py            # Paridad de claves y formato de traducciones
+├── tests/test_themes.py          # Temas: estructura y contraste de color
+├── tests/test_styles.py          # Estilos tipográficos: claves y QSS
 ├── docs/screenshots/
 ├── POST.md                      # Texto para publicar la release
 ├── CHANGELOG.md
 ├── LICENSE                      # GPL-3.0-or-later
+├── Makefile
 ├── requirements.txt
 └── VERSION
 ```
+
+`build/` y `dist/` se generan y están en `.gitignore`; no se suben al repositorio.
 
 ## Desarrollo y tests
 
@@ -287,7 +325,7 @@ CMAKE=/ruta/cmake CMAKE_PREFIX_PATH=/ruta/prefijo ECM_DIR=/ruta/ECM/cmake \
 
 ## Créditos y licencia
 
-- Proyecto: **Control de Pantalla** © 2026.
+- Proyecto: **TZ Screen-Control** © 2026.
 - `kwin-effects/sharpener`: basado en [gnuts/kwin-effects-sharpener](https://github.com/gnuts/kwin-effects-sharpener) © 2026 Matthias Nüßle, GPL-3.0-or-later. Licencia original en `LICENSE`.
 - Fuentes **Orbitron** (© The Orbitron Project Authors) y **Rajdhani** (© Indian Type Foundry), SIL Open Font License 1.1; textos en `assets/fonts/licenses/`.
 - Este proyecto se distribuye bajo **GPL-3.0-or-later** (ver `LICENSE`).

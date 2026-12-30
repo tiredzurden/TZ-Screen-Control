@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Control de Pantalla
-Name[es]=Control de Pantalla
-Name[en]=Display Control
+Name=TZ Screen-Control
+Name[es]=TZ Screen-Control
+Name[en]=TZ Screen-Control
 Comment=Brillo, contraste, color, temperatura y nitidez para monitores DDC/CI
 Exec="@EXEC@"
 Icon=@ICON@

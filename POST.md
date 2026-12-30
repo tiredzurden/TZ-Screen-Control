@@ -1,41 +1,35 @@
-# Control de Pantalla 1.1.0 — brillo, color y nitidez para cualquier monitor DDC/CI en KDE Plasma 6
+# TZ Screen-Control 1.2.0 — brillo, color y nitidez para cualquier monitor DDC/CI en KDE Plasma 6
 
-**Publicación lista para GitHub Releases / Reddit / blog.** Sustituye `TU_USUARIO` por tu usuario de GitHub y adjunta `dist/control-de-pantalla-1.1.0.tar.gz` + `dist/SHA256SUMS.txt` a la release.
+**Publicación lista para GitHub Releases / Reddit / blog.** Adjunta `dist/control-de-pantalla-1.2.0.tar.gz` + `dist/SHA256SUMS.txt` a la release y pega este texto (o la versión corta del final).
 
 ---
 
 ## Qué es
 
-**Control de Pantalla** es una alternativa libre a `ddcui` y `vdu_controls` para KDE Plasma 6 (Wayland y X11). Funciona con **cualquier monitor DDC/CI** detectado por `ddcutil`: lee las capacidades MCCS de cada pantalla y adapta la interfaz a lo que realmente soporta, sin perfiles hardcodeados por modelo.
+**TZ Screen-Control** es una alternativa libre a `ddcui` y `vdu_controls` para KDE Plasma 6 (Wayland y X11). Funciona con **cualquier monitor DDC/CI** detectado por `ddcutil`: lee las capacidades MCCS de cada pantalla y adapta la interfaz a lo que realmente soporta, sin perfiles hardcodeados por modelo.
 
-Incluye una interfaz propia con 6 temas y añade dos efectos de KWin para lo que el monitor no puede hacer por DDC/CI: saturación/tono y nitidez en todo el escritorio.
+Incluye una interfaz propia con **12 temas de color** y **6 estilos tipográficos**, y añade dos efectos de KWin para lo que el monitor no puede hacer por DDC/CI: saturación/tono y nitidez en todo el escritorio.
 
-![Control de Pantalla — Neón Cian](docs/screenshots/cyan.png)
+![TZ Screen-Control — Neón Cian](docs/screenshots/cyan.png)
 
-## Novedades de la 1.1.0
+## Novedades de la 1.2.0
+
+- **Alemán**: la interfaz ya está traducida a 7 idiomas (español, inglés, alemán, portugués, francés, italiano y ruso), con nombres nativos en el selector.
+- **Estilos tipográficos**: selector **ESTILO** con Neón, Orbitron, Rajdhani, Terminal (monoespaciada), Compacto y Clásico. Cambian fuente, tamaños y espaciado sin tocar los colores.
+- **Modo recogido**: panel compacto y desplazable para ajustar sin cubrir la pantalla; se recuerda al abrir la app y se restaura al expandir.
+- **12 temas de color**: además de Neón Cian y Synthwave, Matrix, Ámbar Solar, Aurora, Crimson, Océano, Bosque, Lavanda, Cobre, Grafito y Blanco.
+- **Icono**: un monitor con el TZ en verde Matrix y un slider dentro de la pantalla (SVG + PNG 256/128/48) para el menú, la ventana y la release.
+
+### Ya incluida desde la 1.1.0
 
 - **Perfiles con nombre**: sección **PERFILES** para guardar/cargar/borrar perfiles del estado actual (brillo, contraste, temperatura/RGB, saturación/tinte, color y nitidez de software).
 - **Atrás / Adelante** (◀/▶ en el pie): deshacer/rehacer los últimos cambios.
 - **HDR**: detección del modo HDR de la sesión (KWin/Wayland) con indicador y toggle cuando el entorno lo permite.
-
-- **DDC/CI multi-monitor**
-  - Detección automática con `ddcutil detect --brief` y selector de monitor.
-  - Lectura de `ddcutil capabilities` para mostrar solo los controles disponibles.
-  - Respeta los rangos máximos reales de cada control (brillo, contraste, RGB, saturación, tinte).
-- **Monitor**
-  - Brillo (`VCP 0x10`) y contraste (`VCP 0x12`).
-  - Saturación (`0x8A`) y tinte (`0x90`) por hardware si el monitor los declara.
-  - Preset de color (`0x14`) con los valores que anuncia el firmware.
-  - Temperatura de color 3000–10000 K y RGB manual (`0x16`/`0x18`/`0x1A`).
-  - **Modo Usuario auto-aprendido**: la app prueba y verifica qué valor de `VCP 0x14` activa el modo Usuario en tu monitor y lo guarda en su perfil. Funciona aunque el firmware tenga rarezas (por ejemplo, el MSI G27CQ4 E2 / FALCON lee `0x0B` como User 1 pero necesita que se escriba `0x0A`).
-- **Color y nitidez por software (KWin)**
-  - `kwin4_effect_color_tune`: saturación 0–200 % y tono −180° a +180° en todas las ventanas.
-  - `kwin4_effect_sharpener`: nitidez 0–150 %, radio 0.5–5.0 y tres algoritmos (Unsharp Mask, AMD CAS, convolución 3×3) para todo el escritorio.
-  - Ambos se cargan/descargan solos al mover los sliders; no hace falta reiniciar KWin.
-- **Interfaz**
-  - Temas: Neón Cian, Synthwave, Matrix, Ámbar Solar, Aurora y Crimson.
-  - Tipografías Orbitron y Rajdhani incluidas (SIL OFL 1.1).
-  - Configuración persistente en `~/.config/control-pantalla/config.json`.
+- **DDC/CI multi-monitor**: detección automática con `ddcutil detect --brief`, selector de monitor y lectura de `ddcutil capabilities` para mostrar solo lo que cada pantalla soporta.
+- **Monitor**: brillo (`0x10`), contraste (`0x12`), saturación (`0x8A`) y tinte (`0x90`) por hardware si existen, preset de color (`0x14`), temperatura 3000–10000 K y RGB manual (`0x16`/`0x18`/`0x1A`).
+- **Modo Usuario auto-aprendido**: la app prueba y verifica qué valor de `VCP 0x14` activa el modo Usuario y lo guarda por monitor. Funciona con rarezas de firmware (por ejemplo, el MSI G27CQ4 E2 / FALCON lee `0x0B` como User 1 pero necesita escribir `0x0A`).
+- **Color y nitidez por software (KWin)**: `kwin4_effect_color_tune` (saturación 0–200 %, tono −180° a +180°) y `kwin4_effect_sharpener` (nitidez 0–150 %, radio 0.5–5.0, Unsharp Mask / AMD CAS / convolución 3×3), con carga/descarga automática al mover los sliders.
+- **Interfaz**: 12 temas, tipografías Orbitron y Rajdhani incluidas (SIL OFL 1.1), configuración persistente en `~/.config/control-pantalla/config.json`.
 
 ## Instalación
 
@@ -57,8 +51,8 @@ En Debian/Ubuntu los nombres habituales son `ddcutil`, `python3-pyqt6`, `cmake`,
 ### Instalar desde el tarball o el repositorio
 
 ```bash
-tar -xzf control-de-pantalla-1.1.0.tar.gz
-cd control-de-pantalla-1.1.0
+tar -xzf control-de-pantalla-1.2.0.tar.gz
+cd control-de-pantalla-1.2.0
 
 # App + efectos KWin (pide permisos de administrador para copiar los plugins a /usr)
 ./scripts/install.sh
@@ -73,7 +67,8 @@ cd control-de-pantalla-1.1.0
 El instalador deja:
 
 - App en `~/.local/share/control-pantalla/`
-- Lanzador `~/.local/bin/control-pantalla` y entrada de menú **Control de Pantalla**
+- Lanzador `~/.local/bin/control-pantalla` y entrada de menú **TZ Screen-Control**
+- Icono en `~/.local/share/icons/hicolor/scalable/apps/control-pantalla.svg`
 - Plugins KWin en `/usr/lib/qt6/plugins/kwin/effects/...` y shaders en `/usr/share/kwin/shaders/` y `~/.local/share/kwin/shaders/`
 
 ### Permisos DDC/CI
@@ -95,15 +90,16 @@ ddcutil capabilities
 
 ## Uso
 
-1. Abre **Control de Pantalla** desde el menú o ejecuta `control-pantalla`.
-2. Si tienes varios monitores, elige uno en **MONITOR** (arriba a la derecha).
+1. Abre **TZ Screen-Control** desde el menú o ejecuta `control-pantalla`.
+2. Si tienes varios monitores, elige uno en **MONITOR** (en la cabecera).
 3. Ajusta **Brillo**, **Contraste**, **Preset color**, **Temperatura** o **RGB** en la columna izquierda.
 4. Usa **COLOR · SOFTWARE (KWIN)** para saturación y tono del escritorio, y **NITIDEZ · KWIN** para el filtro de nitidez.
 5. **SINCRONIZAR** vuelve a detectar monitores y relee valores y efectos.
+6. Cambia de idioma con **IDIOMA** y de tipografía con **ESTILO**; ambas opciones se guardan. El botón **Recogido** reduce la ventana a un panel desplazable.
 
 Si un control no está soportado por tu monitor, aparece desactivado u oculto con una nota indicando el código VCP que falta.
 
-## Notas de la build 1.1.0
+## Notas de la build 1.2.0
 
 - **Compilación de efectos**: `kwin4_effect_sharpener` y `kwin4_effect_color_tune` se compilan contra las cabeceras de tu KWin/KF6/Qt y se instalan en `/usr`. No se envían binarios genéricos porque la ABI de KWin cambia entre versiones de Plasma; tras una actualización grande de KDE conviene ejecutar `./scripts/install.sh --effects-only`.
 - **Origen del sharpener**: adaptación de [`gnuts/kwin-effects-sharpener`](https://github.com/gnuts/kwin-effects-sharpener) v0.4.1 (GPL-3.0-or-later, © 2026 Matthias Nüßle). Cambios: lista `WindowClasses` vacía = todas las ventanas (antes = ninguna) y eliminado `Id` del `metadata.json` para KWin 6.8.
@@ -111,7 +107,7 @@ Si un control no está soportado por tu monitor, aparece desactivado u oculto co
 - **Temperatura de color**: se calcula con una tabla de ganancias RGB relativa a 6500 K. El neutro y el máximo por canal se leen del monitor y se guardan por modelo/serie/connector en `config.json`, de modo que funciona con monitores de 0–100, 0–255 o cualquier rango.
 - **Aprendizaje del preset Usuario**: la primera vez se prueban los códigos de usuario declarados en `ddcutil capabilities` y alternativas (p. ej. `0x0B → 0x0A`), verificando la lectura de `VCP 0x14`; el resultado se guarda para los siguientes arranques. Puede tardar unos segundos la primera vez.
 - **Privacidad**: la app no usa red ni telemetría; solo ejecuta `ddcutil`, `kreadconfig6`/`kwriteconfig6` y `qdbus6` locales.
-- **Tests**: `python3 -m unittest discover -s tests -v` cubre parsers de `ddcutil` y la conversión Kelvin ↔ RGB.
+- **Tests**: `python3 -m unittest discover -s tests -v` cubre parsers de `ddcutil`, Kelvin ↔ RGB, paridad de los 7 idiomas y la estructura de los 12 temas/6 estilos.
 - **Verificado en**: CachyOS, KDE Plasma 6.8.4 / KWin 6.8.4 (Wayland), Python 3.14, PyQt6 6.12, ddcutil 3.0.2, monitor MSI G27CQ4 E2 (firmware FALCON) por DisplayPort. El resto de monitores DDC/CI deberían funcionar mediante detección de capacidades, aunque aún no se han probado todos los modelos.
 
 ## Limitaciones conocidas
@@ -129,7 +125,7 @@ Si un control no está soportado por tu monitor, aparece desactivado u oculto co
 
 ## Descarga y verificación
 
-- `control-de-pantalla-1.1.0.tar.gz` — código fuente + assets + scripts.
+- `control-de-pantalla-1.2.0.tar.gz` — código fuente + assets + scripts.
 - `SHA256SUMS.txt` — suma SHA-256 del tarball.
 
 ```bash
@@ -146,4 +142,4 @@ sha256sum -c SHA256SUMS.txt
 
 ### Versión corta para redes
 
-> **Control de Pantalla 1.1.0** — alternativa a ddcui/vdu_controls para KDE Plasma 6. Brillo, contraste, presets, temperatura RGB y RGB manual por DDC/CI para **cualquier monitor**, más saturación/tono y nitidez (Unsharp Mask, AMD CAS, convolución) en todo el escritorio con efectos de KWin. Interfaz futurista con 6 temas, auto-detección de monitores y aprendizaje automático del modo Usuario. GPL-3.0. Descarga, instrucciones y notas de build: [enlace a la release]
+> **TZ Screen-Control 1.2.0** — alternativa a ddcui/vdu_controls para KDE Plasma 6. Brillo, contraste, presets, temperatura RGB y RGB manual por DDC/CI para **cualquier monitor**, más saturación/tono y nitidez (Unsharp Mask, AMD CAS, convolución) en todo el escritorio con efectos de KWin. **12 temas, 7 idiomas, 6 estilos tipográficos y modo recogido**, con detección automática de monitores y aprendizaje del modo Usuario. GPL-3.0. Descarga, instrucciones y notas de build: [enlace a la release]

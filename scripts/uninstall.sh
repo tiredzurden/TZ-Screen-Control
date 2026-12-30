@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Desinstala Control de Pantalla.
+# Desinstala TZ Screen-Control.
 # Uso:
 #   scripts/uninstall.sh                 # app (deja la configuración)
 #   scripts/uninstall.sh --with-effects  # app + efectos KWin de /usr (requiere root)

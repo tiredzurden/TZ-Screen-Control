@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.0] — 2026-12-30
+
+### Añadido
+
+- **Idiomas**: español, inglés, alemán, portugués, francés, italiano y ruso, con selector **IDIOMA** en la cabecera y preferencia guardada en la configuración. El cambio se aplica al instante.
+- **Estilos tipográficos**: selector **ESTILO** con 6 estilos (Neón, Orbitron, Rajdhani, Terminal, Compacto, Clásico) que cambian fuente, tamaños y espaciado; independiente de los temas de color.
+- **Modo recogido**: panel compacto y desplazable con los controles, para ajustar sin cubrir la pantalla; se recuerda al abrir la app.
+- **12 temas**: nuevos temas Océano, Bosque, Lavanda, Cobre, Grafito y Blanco (este último claro). Cada tema tiene nombre en español e inglés para la interfaz bilingüe.
+
 ## [1.1.0] — 2026-12-30
 
 ### Añadido

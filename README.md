@@ -57,6 +57,8 @@ Los textos viven en `i18n.py` (bloques de idioma dentro de `STRINGS`). Para aña
 | --- | --- |
 | ![Neón Cian](docs/screenshots/cyan.png) | ![Synthwave](docs/screenshots/synthwave.png) |
 
+Estas capturas corresponden a la 1.2.0. Si cambias la interfaz, regréezalas y commitea los PNG; los enlaces son relativos y deben existir en la rama o etiqueta que estés publicando.
+
 ## Requisitos
 
 ### Para la app (DDC/CI)
@@ -96,7 +98,7 @@ sudo pacman -S --needed base-devel cmake ninja extra-cmake-modules \
 ## Instalación
 
 ```bash
-git clone https://github.com/TU_USUARIO/control-de-pantalla.git
+git clone https://github.com/tiredzurden/TZ-Screen-Control.git
 cd control-de-pantalla
 
 # App + efectos KWin (pide permisos de administrador para copiar los plugins a /usr)
@@ -272,12 +274,12 @@ Los botones **◀ Atrás** y **▶ Adelante** recorren el historial de cambios: 
 
 ## Publicación en GitHub
 
-El remoto del proyecto es `https://github.com/tiredzurden/control-de-pantalla.git`. Para publicar:
+El remoto del proyecto es `https://github.com/tiredzurden/TZ-Screen-Control.git`. Para publicar:
 
 1. Commit y push:
    ```sh
    git add -A
-   git commit -m "1.2.0: perfiles exportables, aplicación a todos y diagnóstico"
+   git commit -m "docs: capturas actuales y enlaces de la release para 1.2.0"
    git push -u origin main
    ```
 2. Etiqueta y release:
@@ -285,6 +287,7 @@ El remoto del proyecto es `https://github.com/tiredzurden/control-de-pantalla.gi
    git tag -a v1.2.0 -m "TZ Screen-Control 1.2.0"
    git push origin v1.2.0
    ```
+   Si `v1.2.0` ya está publicada, no la recortes ni la muevas: corrige en una release nueva o crea una versión posterior (por ejemplo `v1.2.1`).
 3. En GitHub: *Releases → Draft a new release*, selecciona `v1.2.0`, adjunta `dist/control-de-pantalla-1.2.0.tar.gz` y `dist/SHA256SUMS.txt`, y pega como texto `POST.md`.
 4. Comprueba que la rama por defecto es `main` y que `LICENSE` está presente.
 
